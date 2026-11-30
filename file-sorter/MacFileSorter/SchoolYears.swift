@@ -29,8 +29,9 @@ enum SchoolYears {
         Calendar.current.date(from: DateComponents(year: y, month: m, day: d)) ?? Date()
     }
 
-    /// Starting point: the current year began this term and runs to Christmas next year.
+    /// Starting point: Year 12 began this term (Term 4 2026) and runs to Christmas 2027.
     static let defaultPeriods = [
-        SchoolPeriod(name: "Current Year", start: date(2026, 10, 5), end: date(2027, 12, 24)),
+        SchoolPeriod(name: "Year 12", start: date(2026, 10, 5), end: date(2027, 12, 24)),
+        SchoolPeriod(name: "Year 11", start: date(2025, 12, 25), end: date(2026, 10, 4)),
     ]
 }

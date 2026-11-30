@@ -152,6 +152,18 @@ let folderTree = FolderNode(url: URL(fileURLWithPath: "/x"), children: [
         FolderNode(url: URL(fileURLWithPath: "/x/English/2025"), children: [], fileCount: 1)], fileCount: 2)], fileCount: 2)
 check(Course.fromFolders(folderTree).first?.units.map(\.name) == ["Unit 1"], "import reads Subject/Unit folders (ignoring year folders)")
 
+print("Built-in HSC subjects")
+let hsc = Course(subjects: HSC.mySubjects)
+check(HSC.mySubjects.map(\.name) == ["English", "Mathematics", "Physics", "Chemistry", "Engineering", "Entertainment"],
+      "your six timetable subjects, named like your existing folders")
+check(HSC.mySubjects.first { $0.name == "English" }?.units.count == 4, "English Standard has 4 Year 12 modules")
+check(HSC.mySubjects.allSatisfy { $0.units.allSatisfy { !$0.topics.isEmpty } }, "every module has topics for the AI")
+check(hsc.choices.contains { $0.label == "Engineering › Telecommunications Engineering" && $0.description.contains("logic gates") },
+      "binary / logic gates point the AI to Engineering")
+check(hsc.contains(SubjectInfo(subject: "Physics", unit: "Module 7 - The Nature of Light", year: "")), "module labels fit the course")
+check(SchoolYears.name(for: SchoolYears.date(2027, 3, 1), in: SchoolYears.defaultPeriods) == "Year 12", "2027 work is Year 12")
+check(SchoolYears.name(for: SchoolYears.date(2026, 5, 1), in: SchoolYears.defaultPeriods) == "Year 11", "earlier 2026 work is Year 11")
+
 print("Skipping folders")
 let skipper = FolderSkipper(paths: ["/r/Games"], names: " subs , Node_Modules")
 check(skipper.skips(fileIn: "/r/Games", sortingFrom: "/r"), "file directly in a skipped folder is left out")

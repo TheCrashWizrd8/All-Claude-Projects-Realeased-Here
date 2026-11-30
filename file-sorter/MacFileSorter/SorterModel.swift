@@ -87,8 +87,9 @@ final class SorterModel: ObservableObject {
         engine = AIEngine(rawValue: d.string(forKey: "engine") ?? "") ?? .apple
         ollamaModel = d.string(forKey: "ollamaModel") ?? "llama3.2"
         yearMeaning = YearMeaning(rawValue: d.string(forKey: "yearMeaning") ?? "") ?? .schoolPeriods
+        // First launch: start with your HSC subjects and modules (editable in Subjects & Units).
         subjects = d.data(forKey: "subjects")
-            .flatMap { try? JSONDecoder().decode([CourseSubject].self, from: $0) } ?? []
+            .flatMap { try? JSONDecoder().decode([CourseSubject].self, from: $0) } ?? HSC.mySubjects
         schoolPeriods = d.data(forKey: "schoolPeriods")
             .flatMap { try? JSONDecoder().decode([SchoolPeriod].self, from: $0) } ?? SchoolYears.defaultPeriods
         useLearning = d.object(forKey: "useLearning") as? Bool ?? true
@@ -126,6 +127,7 @@ final class SorterModel: ObservableObject {
                     CourseUnit(name: "Unit 4 - Mechanical", topics: "gears, forces")]),
             ]
         }
+        if demoArgs.contains("--demo-hsc") { subjects = HSC.mySubjects }
         if let skip = demoValue("--demo-skip") { skippedFolders = [url.appendingPathComponent(skip).path] } else { skippedFolders = [] }
         if let scope = demoValue("--demo-scope") { pendingScopePath = url.appendingPathComponent(scope).path }
         root = url
@@ -560,6 +562,17 @@ final class SorterModel: ObservableObject {
 
     func reanalyzeScope() {
         analyze(only: filesInScope().filter { $0.meta?.source != .user }.map(\.id))
+    }
+
+    /// Adds any of your HSC subjects that aren't in the list yet (keeps your edits).
+    func addMissingHSCSubjects() {
+        let existing = Set(subjects.map { $0.name.lowercased() })
+        subjects += HSC.mySubjects.filter { !existing.contains($0.name.lowercased()) }
+    }
+
+    /// Replaces the whole list with the built-in HSC subjects and modules.
+    func resetToHSCSubjects() {
+        subjects = HSC.mySubjects
     }
 
     /// Fills subjects & units from folders that already exist (e.g. English/Unit 1 …).

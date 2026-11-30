@@ -5,11 +5,21 @@ import SwiftUI
 struct CourseSetupSheet: View {
     @EnvironmentObject private var model: SorterModel
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmHSC = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Subjects & Units").font(.title2.bold())
+                HStack {
+                    Text("Subjects & Units").font(.title2.bold())
+                    Spacer()
+                    Button {
+                        confirmHSC = true
+                    } label: {
+                        Label("My HSC Subjects", systemImage: "graduationcap")
+                    }
+                    .help("Load the built-in Year 12 HSC modules for your subjects")
+                }
                 Text("List your subjects and their units. The AI will only ever choose from this list. Add a few topics to each unit, e.g. Engineering › Unit 3: “binary, logic gates, circuits”. That's what helps it tell subjects apart.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -48,6 +58,12 @@ struct CourseSetupSheet: View {
             .padding(16)
         }
         .frame(minWidth: 600, idealWidth: 700, maxWidth: 800, minHeight: 380, idealHeight: 600, maxHeight: 640)
+        .confirmationDialog("Load your HSC subjects and modules?", isPresented: $confirmHSC, titleVisibility: .visible) {
+            Button("Add Missing Subjects") { model.addMissingHSCSubjects() }
+            Button("Replace Everything", role: .destructive) { model.resetToHSCSubjects() }
+        } message: {
+            Text("English Standard, Maths Advanced, Physics, Chemistry, Engineering Studies and Entertainment, with their Year 12 modules and key topics. “Add Missing” keeps anything you've edited.")
+        }
     }
 }
 
