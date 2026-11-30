@@ -8,9 +8,9 @@ struct MacFileSorterApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(model)
-                .frame(minWidth: 780, minHeight: 560)
+                .frame(minWidth: 900, minHeight: 600)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 940, height: 640)
+        .defaultSize(width: 1080, height: 720)
     }
 }

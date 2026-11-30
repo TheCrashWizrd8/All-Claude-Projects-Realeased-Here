@@ -20,6 +20,8 @@ struct ClassifierInput {
     let excerpt: String
     let knownSubjects: [String]
     let knownUnits: [String: [String]]
+    /// Files you've already sorted that look similar, e.g. "quiz2.pdf → Biology › Genetics".
+    let similar: [String]
     let yearMeaning: YearMeaning
 }
 
@@ -75,6 +77,10 @@ enum Prompt {
         let units = input.knownUnits.sorted { $0.key < $1.key }.prefix(20)
             .map { "\($0.key): \($0.value.prefix(15).joined(separator: ", "))" }
         if !units.isEmpty { lines.append("Existing units:\n" + units.joined(separator: "\n")) }
+        if !input.similar.isEmpty {
+            lines.append("Similar files the student already filed (follow these unless the contents clearly differ):\n"
+                         + input.similar.map { "- " + $0 }.joined(separator: "\n"))
+        }
         lines.append("Contents excerpt:\n\"\"\"\n\(input.excerpt.isEmpty ? "(no readable text)" : input.excerpt)\n\"\"\"")
         return lines.joined(separator: "\n")
     }

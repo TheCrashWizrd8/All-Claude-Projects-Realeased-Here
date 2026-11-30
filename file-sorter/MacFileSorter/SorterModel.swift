@@ -1,67 +1,128 @@
 import AppKit
 import Foundation
 
+struct ScopeStats {
+    var files = 0
+    var labelled = 0
+    var needsAnalysis = 0
+    var inPlace = 0
+    var pinned = 0
+    var skipped = 0
+}
+
 @MainActor
 final class SorterModel: ObservableObject {
-    @Published private(set) var folder: URL?
-    @Published var mode: SortMode = .subject { didSet { refreshPlan() } }
-    @Published var plan: [PlannedMove] = []
-    @Published private(set) var lastMoves: [CompletedMove] = []
-    @Published private(set) var isWorking = false
-    @Published var message: String?
+    // MARK: Folder, index and current subfolder
+    @Published private(set) var root: URL?
+    @Published private(set) var files: [IndexedFile] = []
+    @Published private(set) var tree: FolderNode?
+    @Published private(set) var isScanning = false
+    /// The subfolder being sorted (nil = the whole chosen folder).
+    @Published var scope: URL? { didSet { if oldValue != scope { excluded = [] } } }
 
-    // AI settings (remembered between launches)
-    @Published var engine: AIEngine { didSet { defaults.set(engine.rawValue, forKey: "engine") } }
-    @Published var ollamaModel: String { didSet { defaults.set(ollamaModel, forKey: "ollamaModel") } }
-    @Published var yearMeaning: YearMeaning { didSet { defaults.set(yearMeaning.rawValue, forKey: "yearMeaning") } }
+    // MARK: Options (remembered between launches)
+    @Published var mode: SortMode { didSet { save(mode.rawValue, "mode"); rebuildPlan() } }
+    @Published var template: FolderTemplate { didSet { save(template.rawValue, "template"); rebuildPlan() } }
+    @Published var includeSubfolders: Bool { didSet { save(includeSubfolders, "includeSubfolders"); rebuildPlan() } }
+    @Published var engine: AIEngine { didSet { save(engine.rawValue, "engine") } }
+    @Published var ollamaModel: String { didSet { save(ollamaModel, "ollamaModel") } }
+    @Published var yearMeaning: YearMeaning { didSet { save(yearMeaning.rawValue, "yearMeaning") } }
+    @Published var useLearning: Bool { didSet { save(useLearning, "useLearning") } }
+    @Published var strictness: Double { didSet { save(strictness, "strictness") } }
+    @Published var writeLabelsToFiles: Bool { didSet { save(writeLabelsToFiles, "writeLabelsToFiles") } }
+    @Published var leaveUnknownInPlace: Bool { didSet { save(leaveUnknownInPlace, "leaveUnknownInPlace"); rebuildPlan() } }
+    @Published var skipAppsAndInstallers: Bool { didSet { save(skipAppsAndInstallers, "skipApps"); rebuildPlan() } }
+    @Published var ignoredExtensions: String { didSet { save(ignoredExtensions, "ignoredExtensions"); rebuildPlan() } }
+    @Published var removeEmptyFolders: Bool { didSet { save(removeEmptyFolders, "removeEmptyFolders") } }
 
-    // AI progress
+    // MARK: Plan for the current subfolder
+    @Published private(set) var plan: [PlannedMove] = []
+    @Published private(set) var stats = ScopeStats()
+    @Published var excluded: Set<String> = [] { didSet { rebuildPlan() } }
+
+    // MARK: Analysis progress
     @Published private(set) var isAnalyzing = false
     @Published private(set) var analyzed = 0
     @Published private(set) var toAnalyze = 0
     @Published private(set) var currentFile = ""
-    @Published private(set) var looseFileCount = 0
     private var analyzeTask: Task<Void, Never>?
+
+    // MARK: Sorting
+    @Published private(set) var lastMoves: [CompletedMove] = []
+    @Published private(set) var justSorted: Int?
+    @Published private(set) var isWorking = false
+    @Published var message: String?
+
+    // MARK: Learning
+    let memory = LearnedMemory()
+    @Published private(set) var memoryCount = 0
 
     private let defaults = UserDefaults.standard
     private let bookmarkKey = "savedFolderBookmark"
 
     init() {
-        engine = AIEngine(rawValue: defaults.string(forKey: "engine") ?? "") ?? .apple
-        ollamaModel = defaults.string(forKey: "ollamaModel") ?? "llama3.2"
-        yearMeaning = YearMeaning(rawValue: defaults.string(forKey: "yearMeaning") ?? "") ?? .calendar
+        let d = UserDefaults.standard
+        mode = SortMode(rawValue: d.string(forKey: "mode") ?? "") ?? .subject
+        template = FolderTemplate(rawValue: d.string(forKey: "template") ?? "") ?? .subjectUnitYear
+        includeSubfolders = d.object(forKey: "includeSubfolders") as? Bool ?? false
+        engine = AIEngine(rawValue: d.string(forKey: "engine") ?? "") ?? .apple
+        ollamaModel = d.string(forKey: "ollamaModel") ?? "llama3.2"
+        yearMeaning = YearMeaning(rawValue: d.string(forKey: "yearMeaning") ?? "") ?? .calendar
+        useLearning = d.object(forKey: "useLearning") as? Bool ?? true
+        strictness = d.object(forKey: "strictness") as? Double ?? 0.82
+        writeLabelsToFiles = d.object(forKey: "writeLabelsToFiles") as? Bool ?? true
+        leaveUnknownInPlace = d.object(forKey: "leaveUnknownInPlace") as? Bool ?? false
+        skipAppsAndInstallers = d.object(forKey: "skipApps") as? Bool ?? true
+        ignoredExtensions = d.string(forKey: "ignoredExtensions") ?? ""
+        removeEmptyFolders = d.object(forKey: "removeEmptyFolders") as? Bool ?? true
+        memoryCount = memory.count
         restoreFolder()
     }
 
-    var groupedPlan: [(folder: String, files: [PlannedMove])] {
-        Dictionary(grouping: plan, by: \.destinationFolder)
-            .map { ($0.key, $0.value.sorted { $0.fileName.lowercased() < $1.fileName.lowercased() }) }
-            .sorted { $0.folder.localizedStandardCompare($1.folder) == .orderedAscending }
+    private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
+
+    var scopeURL: URL? { scope ?? root }
+    var scopeName: String { scopeURL?.lastPathComponent ?? "" }
+    var scopeBreadcrumb: [String] {
+        guard let root, let s = scopeURL else { return [] }
+        let rel = FileSorter.relativePath(of: s, to: root)
+        return [root.lastPathComponent] + (rel.isEmpty ? [] : rel.split(separator: "/").map(String.init))
     }
+    var includedCount: Int { plan.filter(\.included).count }
 
     // MARK: Folder access (user-granted, no admin needed)
 
     func choose(_ url: URL) {
-        folder?.stopAccessingSecurityScopedResource()
+        cancelAnalysis()
+        root?.stopAccessingSecurityScopedResource()
         guard url.startAccessingSecurityScopedResource() else {
             message = "Couldn't get access to that folder."
             return
         }
-        folder = url
+        root = url
+        scope = nil
+        files = []
+        tree = nil
         lastMoves = []
+        justSorted = nil
         saveBookmark(for: url)
-        refreshPlan()
+        rescan()
     }
 
-    func revealInFinder() {
-        guard let folder else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([folder])
+    func select(_ node: FolderNode) {
+        guard !isWorking else { return }
+        scope = node.id == tree?.id ? nil : node.url
+        rebuildPlan()
+    }
+
+    func reveal(_ url: URL? = nil) {
+        guard let target = url ?? scopeURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([target])
     }
 
     private func saveBookmark(for url: URL) {
         if let data = try? url.bookmarkData(options: .withSecurityScope,
-                                             includingResourceValuesForKeys: nil,
-                                             relativeTo: nil) {
+                                             includingResourceValuesForKeys: nil, relativeTo: nil) {
             defaults.set(data, forKey: bookmarkKey)
         }
     }
@@ -72,147 +133,349 @@ final class SorterModel: ObservableObject {
         guard let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
                                  relativeTo: nil, bookmarkDataIsStale: &stale),
               url.startAccessingSecurityScopedResource() else { return }
-        folder = url
+        root = url
         if stale { saveBookmark(for: url) }
-        refreshPlan()
+        rescan()
+    }
+
+    // MARK: Scanning (fast; reads stored labels, never calls the AI)
+
+    func rescan() {
+        guard let root, !isScanning else { return }
+        isScanning = true
+        Task.detached(priority: .userInitiated) {
+            let result = Scanner.scan(root)
+            await MainActor.run {
+                self.files = result.files
+                self.tree = result.tree
+                self.isScanning = false
+                if let s = self.scope, result.tree.find(s.path) == nil { self.scope = nil }
+                if result.truncated {
+                    self.message = "This folder has more than \(Scanner.fileLimit) files, so only the first \(Scanner.fileLimit) were indexed. Choose a smaller folder for best results."
+                }
+                self.rebuildPlan()
+            }
+        }
     }
 
     // MARK: Planning
 
-    func refreshPlan() {
-        cancelAnalysis()
-        guard let folder else { plan = []; looseFileCount = 0; return }
-        do {
-            looseFileCount = try FileSorter.looseFiles(in: folder).count
-            // Subject mode needs the AI, which is slow, so it waits for "Analyze".
-            plan = mode == .subject ? [] : try FileSorter.plan(folder: folder, mode: mode)
-        } catch {
-            plan = []
-            message = "Couldn't read folder: \(error.localizedDescription)"
+    func filesInScope() -> [IndexedFile] {
+        guard let s = scopeURL else { return [] }
+        let base = s.path
+        return files.filter { file in
+            let parent = file.url.deletingLastPathComponent().path
+            return includeSubfolders ? (parent == base || parent.hasPrefix(base + "/")) : parent == base
         }
     }
 
-    func updateInfo(for id: PlannedMove.ID, to info: SubjectInfo) {
-        guard let i = plan.firstIndex(where: { $0.id == id }) else { return }
-        plan[i].info = SubjectInfo(subject: info.subject.trimmingCharacters(in: .whitespaces),
-                                   unit: info.unit.trimmingCharacters(in: .whitespaces),
-                                   year: info.year.trimmingCharacters(in: .whitespaces))
+    func pinnedInScope() -> [IndexedFile] { filesInScope().filter { $0.meta?.pinned == true } }
+
+    func rebuildPlan() {
+        guard let s = scopeURL else { plan = []; stats = ScopeStats(); return }
+        let ignored = Set(ignoredExtensions.lowercased()
+            .split { $0 == "," || $0 == " " }
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) })
+        let appTypes: Set<String> = ["app", "dmg", "pkg", "mpkg"]
+
+        var st = ScopeStats()
+        var result: [PlannedMove] = []
+        for file in filesInScope() {
+            st.files += 1
+            if file.hasCurrentLabel { st.labelled += 1 }
+            if file.meta?.pinned == true { st.pinned += 1; continue }
+            let ext = file.url.pathExtension.lowercased()
+            if ignored.contains(ext) || (skipAppsAndInstallers && appTypes.contains(ext)) { st.skipped += 1; continue }
+
+            var info: SubjectInfo?
+            let dest: String
+            if mode == .subject {
+                guard file.hasCurrentLabel, let meta = file.meta else { st.needsAnalysis += 1; continue }
+                if leaveUnknownInPlace && meta.info.isUnsorted { st.skipped += 1; continue }
+                info = meta.info
+                dest = meta.info.path(template)
+            } else {
+                dest = FileSorter.folder(for: file, mode: mode)
+            }
+            let current = FileSorter.relativePath(of: file.url.deletingLastPathComponent(), to: s)
+            if current.lowercased() == dest.lowercased() { st.inPlace += 1; continue }
+
+            result.append(PlannedMove(fileID: file.id, source: file.url, destinationFolder: dest, info: info,
+                                      labelSource: mode == .subject ? file.meta?.source : nil,
+                                      confidence: file.meta?.confidence,
+                                      included: !excluded.contains(file.id), currentFolder: current))
+        }
+        plan = result.sorted {
+            ($0.destinationFolder, $0.fileName.lowercased()) < ($1.destinationFolder, $1.fileName.lowercased())
+        }
+        stats = st
     }
 
-    // MARK: AI analysis
+    func setIncluded(_ ids: [String], _ included: Bool) {
+        var set = excluded
+        for id in ids { if included { set.remove(id) } else { set.insert(id) } }
+        excluded = set
+    }
 
-    func analyze() {
-        guard let folder, !isAnalyzing else { return }
-        let files: [LooseFile]
-        let classifier: any SubjectClassifier
-        do {
-            files = try FileSorter.looseFiles(in: folder)
-            classifier = try Classifiers.make(engine, ollamaModel: ollamaModel)
-        } catch {
-            message = error.localizedDescription
-            return
+    // MARK: AI analysis — results are saved per file as they arrive, so
+    // stopping, switching subfolders or quitting never loses work.
+
+    /// Analyses files in the current subfolder that have no up-to-date label,
+    /// or exactly `ids` if given (used for "Analyze Again").
+    func analyze(only ids: [String]? = nil) {
+        guard !isAnalyzing, !isWorking else { return }
+        let targets: [IndexedFile]
+        if let ids {
+            let wanted = Set(ids)
+            targets = files.filter { wanted.contains($0.id) && $0.meta?.pinned != true }
+        } else {
+            targets = filesInScope().filter { !$0.hasCurrentLabel && $0.meta?.pinned != true }
         }
-        guard !files.isEmpty else { return }
+        guard !targets.isEmpty else { return }
 
-        plan = []
         analyzed = 0
-        toAnalyze = files.count
+        toAnalyze = targets.count
         isAnalyzing = true
-        let yearMeaning = self.yearMeaning
+        let yearMeaning = self.yearMeaning, engine = self.engine, ollamaModel = self.ollamaModel
+        let useLearning = self.useLearning, strictness = self.strictness
 
         analyzeTask = Task {
-            defer { isAnalyzing = false; currentFile = "" }
-            do {
-                try await classifier.checkAvailability()
-            } catch {
-                message = error.localizedDescription
-                return
+            var vocab = Vocabulary(labels: memory.labels + files.compactMap { $0.hasCurrentLabel ? $0.meta?.info : nil })
+            var classifier: (any SubjectClassifier)?
+            var aiError: String?
+            var failures = 0, waitingForAI = 0
+
+            fileLoop: for (n, file) in targets.enumerated() {
+                if Task.isCancelled { break }
+                currentFile = file.name
+                let (excerpt, vector) = await Task.detached(priority: .userInitiated) { () -> (String, [Float]?) in
+                    let text = TextExtractor.excerpt(from: file.url)
+                    return (text, Embedder.vector(fileName: file.name, excerpt: text))
+                }.value
+                if Task.isCancelled { break }
+
+                var label: SubjectInfo?
+                var source = LabelSource.ai
+                var confidence: Double?
+
+                // 1. Instant: reuse the label of very similar files you've already sorted.
+                if useLearning, let vector,
+                   let guess = memory.guess(for: vector, threshold: strictness, yearMeaning: yearMeaning) {
+                    label = guess.info
+                    source = .similar
+                    confidence = guess.confidence
+                }
+
+                // 2. Otherwise ask the local language model, showing it similar files as examples.
+                if label == nil {
+                    if classifier == nil && aiError == nil {
+                        do {
+                            let c = try Classifiers.make(engine, ollamaModel: ollamaModel)
+                            try await c.checkAvailability()
+                            classifier = c
+                        } catch {
+                            aiError = error.localizedDescription
+                        }
+                    }
+                    guard let classifier else { waitingForAI += 1; continue fileLoop }
+                    let hints = vector.map { memory.neighbors(of: $0, k: 3).filter { $0.similarity > 0.55 } } ?? []
+                    let input = ClassifierInput(
+                        fileName: file.name, excerpt: excerpt,
+                        knownSubjects: vocab.subjects, knownUnits: vocab.units,
+                        similar: hints.map { "\($0.example.fileName) → \($0.example.subject) › \($0.example.unit)" },
+                        yearMeaning: yearMeaning)
+                    do {
+                        label = try await classifier.classify(input)
+                    } catch {
+                        if Task.isCancelled { break fileLoop }
+                        failures += 1
+                        label = SubjectInfo(subject: "Unsorted", unit: "", year: "")
+                    }
+                }
+
+                guard var info = label else { continue }
+                info = vocab.normalize(info)
+                info.year = fillYear(info.year, file: file, excerpt: excerpt, meaning: yearMeaning)
+                vocab.learn(info)
+                let meta = FileMeta(subject: info.subject, unit: info.unit, year: info.year, source: source,
+                                    confidence: confidence, vector: vector.map(VectorCodec.encode),
+                                    contentKey: file.contentKey, pinned: file.meta?.pinned ?? false)
+                store(meta, forID: file.id)
+                analyzed = n + 1
+                if n % 4 == 3 { rebuildPlan() }
             }
 
-            var vocab = Vocabulary(existingFolders: folder)
-            var failures = 0
+            isAnalyzing = false
+            currentFile = ""
+            analyzeTask = nil
+            rebuildPlan()
 
-            for file in files {
-                if Task.isCancelled { break }
-                currentFile = file.url.lastPathComponent
-                let excerpt = await Task.detached(priority: .userInitiated) {
-                    TextExtractor.excerpt(from: file.url)
-                }.value
-
-                let input = ClassifierInput(fileName: file.url.lastPathComponent, excerpt: excerpt,
-                                            knownSubjects: vocab.subjects, knownUnits: vocab.units,
-                                            yearMeaning: yearMeaning)
-                var info: SubjectInfo
-                do {
-                    info = try await classifier.classify(input)
-                } catch {
-                    if Task.isCancelled { break }
-                    failures += 1
-                    info = SubjectInfo(subject: "Unsorted", unit: "", year: "")
-                }
-                info = vocab.normalize(info)
-                info.year = Self.fillYear(info.year, modified: file.modified, meaning: yearMeaning)
-                vocab.learn(info)
-
-                plan.append(PlannedMove(source: file.url, info: info))
-                analyzed += 1
+            var notes: [String] = []
+            if let aiError, waitingForAI > 0 {
+                notes.append("\(waitingForAI) file\(waitingForAI == 1 ? "" : "s") still need the AI: \(aiError)")
             }
             if failures > 0 {
-                message = "\(failures) file\(failures == 1 ? "" : "s") couldn't be analysed and went to Unsorted. You can edit them before sorting."
+                notes.append("\(failures) file\(failures == 1 ? "" : "s") couldn't be analysed and went to Unsorted. You can edit them before sorting.")
             }
+            if !notes.isEmpty { message = notes.joined(separator: "\n\n") }
         }
-    }
-
-    /// Leaves the "done" screen (Undo is no longer offered after this).
-    func finish() {
-        lastMoves = []
-        refreshPlan()
     }
 
     func cancelAnalysis() {
         analyzeTask?.cancel()
-        analyzeTask = nil
     }
 
-    private static func fillYear(_ year: String, modified: Date, meaning: YearMeaning) -> String {
+    private func fillYear(_ year: String, file: IndexedFile, excerpt: String, meaning: YearMeaning) -> String {
         let cleaned = FileSorter.folderName(year, fallback: "")
-        if !cleaned.isEmpty { return cleaned }
+        if !cleaned.isEmpty && cleaned != "Unknown Year" { return cleaned }
+        if let hint = YearHint.find(in: file.name, meaning: meaning) ?? YearHint.find(in: excerpt, meaning: meaning) {
+            return hint
+        }
         switch meaning {
-        case .calendar: return String(Calendar.current.component(.year, from: modified))
+        case .calendar: return String(Calendar.current.component(.year, from: file.modified))
         case .gradeLevel: return "Unknown Year"
         }
+    }
+
+    private func store(_ meta: FileMeta?, forID id: String) {
+        guard let i = files.firstIndex(where: { $0.id == id }) else { return }
+        files[i].meta = meta
+        if let meta {
+            if writeLabelsToFiles { MetaStore.write(meta, to: files[i].url) }
+        } else {
+            MetaStore.remove(from: files[i].url)
+        }
+    }
+
+    func file(_ id: String) -> IndexedFile? { files.first { $0.id == id } }
+
+    // MARK: Editing labels (your edits always win and are learned from)
+
+    /// Sets any non-nil, non-empty field on every file in `ids`. Empty fields are left as they were.
+    func edit(_ ids: [String], subject: String? = nil, unit: String? = nil, year: String? = nil, pinned: Bool? = nil) {
+        func clean(_ s: String?) -> String? {
+            guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+            return t
+        }
+        let newSubject = clean(subject), newUnit = clean(unit), newYear = clean(year)
+        let labelChanged = newSubject != nil || newUnit != nil || newYear != nil
+        var needVectors: [IndexedFile] = []
+
+        for id in ids {
+            guard let file = self.file(id) else { continue }
+            var meta = file.meta ?? FileMeta(subject: "", unit: "", year: "", source: .ai, confidence: nil,
+                                             vector: nil, contentKey: "", pinned: false)
+            if labelChanged {
+                if !file.hasCurrentLabel { meta.subject = ""; meta.unit = ""; meta.year = "" }
+                if let newSubject { meta.subject = newSubject }
+                if let newUnit { meta.unit = newUnit }
+                if let newYear { meta.year = newYear }
+                meta.source = .user
+                meta.confidence = nil
+                meta.contentKey = file.contentKey
+                meta.labeledAt = Date()
+                if let v = meta.vector { memory.add(vector: v, info: meta.info, fileName: file.name) } else { needVectors.append(file) }
+            }
+            if let pinned { meta.pinned = pinned }
+            store(meta, forID: id)
+        }
+        memory.save()
+        memoryCount = memory.count
+        rebuildPlan()
+
+        // Files you labelled by hand before they were analysed: compute their vector so they can teach the AI.
+        guard !needVectors.isEmpty else { return }
+        Task {
+            for file in needVectors {
+                let v = await Task.detached { () -> [Float]? in
+                    Embedder.vector(fileName: file.name, excerpt: TextExtractor.excerpt(from: file.url))
+                }.value
+                guard let v, var meta = self.file(file.id)?.meta else { continue }
+                meta.vector = VectorCodec.encode(v)
+                store(meta, forID: file.id)
+                memory.add(vector: meta.vector!, info: meta.info, fileName: file.name)
+            }
+            memory.save()
+            memoryCount = memory.count
+        }
+    }
+
+    /// Removes AI-made labels in the current subfolder (your own labels are kept).
+    func clearAILabels() {
+        for file in filesInScope() where file.meta != nil && file.meta?.source != .user {
+            if file.meta?.pinned == true {
+                var meta = file.meta!
+                meta.subject = ""; meta.unit = ""; meta.year = ""; meta.vector = nil; meta.contentKey = ""
+                store(meta, forID: file.id)
+            } else {
+                store(nil, forID: file.id)
+            }
+        }
+        rebuildPlan()
+    }
+
+    func reanalyzeScope() {
+        analyze(only: filesInScope().filter { $0.meta?.source != .user }.map(\.id))
+    }
+
+    func forgetLearning() {
+        memory.forget()
+        memoryCount = 0
     }
 
     // MARK: Sorting
 
     func sort() {
-        guard let folder, !plan.isEmpty, !isAnalyzing else { return }
-        let plan = self.plan
+        guard let s = scopeURL, !isAnalyzing, !isWorking else { return }
+        let moves = plan.filter(\.included)
+        guard !moves.isEmpty else { return }
+
+        // Sorting means you accepted these labels, so remember them for next time.
+        if mode == .subject {
+            for move in moves {
+                if let meta = file(move.fileID)?.meta, let v = meta.vector {
+                    memory.add(vector: v, info: meta.info, fileName: move.fileName)
+                }
+            }
+            memory.save()
+            memoryCount = memory.count
+        }
+
+        let removeEmpty = removeEmptyFolders
         isWorking = true
         Task.detached {
-            let result = FileSorter.apply(plan, in: folder)
+            let result = FileSorter.apply(moves, in: s, removeEmptyFolders: removeEmpty)
             await MainActor.run {
                 self.lastMoves = result.moves
+                self.justSorted = result.moves.count
                 self.isWorking = false
-                self.message = Self.summary("Sorted", result)
-                self.refreshPlan()
+                self.excluded = []
+                if !result.failures.isEmpty { self.message = Self.summary("Sorted", result) }
+                self.rescan()
             }
         }
     }
 
     func undo() {
-        guard !lastMoves.isEmpty else { return }
+        guard !lastMoves.isEmpty, !isWorking else { return }
         let moves = lastMoves
         isWorking = true
         Task.detached {
             let result = FileSorter.undo(moves)
             await MainActor.run {
                 self.lastMoves = []
+                self.justSorted = nil
                 self.isWorking = false
                 self.message = Self.summary("Restored", result)
-                self.refreshPlan()
+                self.rescan()
             }
         }
+    }
+
+    /// Leaves the "done" screen (Undo is no longer offered after this).
+    func finish() {
+        justSorted = nil
+        lastMoves = []
     }
 
     private nonisolated static func summary(_ verb: String, _ r: SortResult) -> String {
@@ -221,50 +484,5 @@ final class SorterModel: ObservableObject {
             text += "\n\(r.failures.count) failed:\n" + r.failures.prefix(5).joined(separator: "\n")
         }
         return text
-    }
-}
-
-/// Keeps names consistent: "maths", "Math" and "Mathematics" shouldn't become three folders.
-/// Seeds itself from folders that already exist (e.g. from an earlier sort).
-struct Vocabulary {
-    private(set) var subjects: [String] = []
-    private(set) var units: [String: [String]] = [:]
-
-    private static let aliases: [String: String] = [
-        "math": "Mathematics", "maths": "Mathematics",
-        "bio": "Biology", "chem": "Chemistry", "phys": "Physics",
-        "cs": "Computer Science", "comp sci": "Computer Science", "computing": "Computer Science",
-        "pe": "Physical Education", "econ": "Economics", "geo": "Geography",
-        "english language": "English", "english literature": "English",
-    ]
-
-    init(existingFolders root: URL) {
-        for subject in FileSorter.subfolderNames(of: root) {
-            subjects.append(subject)
-            units[subject] = FileSorter.subfolderNames(of: root.appendingPathComponent(subject))
-        }
-    }
-
-    func normalize(_ info: SubjectInfo) -> SubjectInfo {
-        var subject = FileSorter.folderName(info.subject, fallback: "Unsorted")
-        subject = Self.aliases[subject.lowercased()] ?? subject
-        subject = match(subject, in: subjects)
-        let unit = match(FileSorter.folderName(info.unit, fallback: "General"), in: units[subject] ?? [])
-        return SubjectInfo(subject: subject, unit: unit, year: info.year)
-    }
-
-    mutating func learn(_ info: SubjectInfo) {
-        if !subjects.contains(info.subject) { subjects.append(info.subject) }
-        if !(units[info.subject] ?? []).contains(info.unit) { units[info.subject, default: []].append(info.unit) }
-    }
-
-    /// Reuses an existing spelling if it matches ignoring case and punctuation.
-    private func match(_ name: String, in known: [String]) -> String {
-        let key = Self.key(name)
-        return known.first { Self.key($0) == key } ?? name
-    }
-
-    private static func key(_ s: String) -> String {
-        s.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 }

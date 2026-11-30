@@ -2,53 +2,90 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum SortMode: String, CaseIterable, Identifiable {
-    case subject = "Subject (AI)"
-    case type = "Type"
-    case month = "Month"
-    case fileExtension = "Extension"
+    case subject = "Smart Sort"
+    case type = "By Type"
+    case month = "By Month"
+    case fileExtension = "By Extension"
     var id: String { rawValue }
 
-    var explanation: String {
+    var symbol: String {
         switch self {
-        case .subject: return "A local AI model reads each file and sorts it into Subject › Unit › Year"
-        case .type: return "Images, Documents, Videos, Archives…"
-        case .month: return "Folders like 2026-11, by last-modified date"
-        case .fileExtension: return "Folders like PDF, JPG, ZIP"
+        case .subject: return "sparkles"
+        case .type: return "square.grid.2x2"
+        case .month: return "calendar"
+        case .fileExtension: return "doc.text.magnifyingglass"
         }
     }
 }
 
-/// Subject / unit / year chosen for one file (by the AI, or edited by you).
+enum LabelPart { case subject, unit, year }
+
+/// How the AI's labels turn into nested folders.
+enum FolderTemplate: String, CaseIterable, Identifiable {
+    case subjectUnitYear = "Subject › Unit › Year"
+    case subjectYearUnit = "Subject › Year › Unit"
+    case yearSubjectUnit = "Year › Subject › Unit"
+    case subjectUnit = "Subject › Unit"
+    case subjectYear = "Subject › Year"
+    case yearSubject = "Year › Subject"
+    case subjectOnly = "Subject only"
+    var id: String { rawValue }
+
+    var parts: [LabelPart] {
+        switch self {
+        case .subjectUnitYear: return [.subject, .unit, .year]
+        case .subjectYearUnit: return [.subject, .year, .unit]
+        case .yearSubjectUnit: return [.year, .subject, .unit]
+        case .subjectUnit: return [.subject, .unit]
+        case .subjectYear: return [.subject, .year]
+        case .yearSubject: return [.year, .subject]
+        case .subjectOnly: return [.subject]
+        }
+    }
+}
+
+/// Subject / unit / year chosen for one file (by the AI, learned, or set by you).
 struct SubjectInfo: Codable, Hashable {
     var subject: String
     var unit: String
     var year: String
 
-    /// Nested folder path, e.g. "Biology/Unit 3 - Genetics/2025".
-    var path: String {
-        [FileSorter.folderName(subject, fallback: "Unsorted"),
-         FileSorter.folderName(unit, fallback: "General"),
-         FileSorter.folderName(year, fallback: "Unknown Year")].joined(separator: "/")
+    var subjectFolder: String { FileSorter.folderName(subject, fallback: "Unsorted") }
+    var unitFolder: String { FileSorter.folderName(unit, fallback: "General") }
+    var yearFolder: String { FileSorter.folderName(year, fallback: "Unknown Year") }
+    var isUnsorted: Bool { subjectFolder == "Unsorted" }
+
+    func path(_ template: FolderTemplate) -> String {
+        template.parts.map { part -> String in
+            switch part {
+            case .subject: return subjectFolder
+            case .unit: return unitFolder
+            case .year: return yearFolder
+            }
+        }
+        .joined(separator: "/")
     }
 }
 
-struct LooseFile {
-    let url: URL
-    let modified: Date
-}
-
 struct PlannedMove: Identifiable, Hashable {
-    let id = UUID()
+    let fileID: String
     let source: URL
-    var folder: String = ""
-    var info: SubjectInfo? = nil
-    var destinationFolder: String { info?.path ?? folder }
+    var destinationFolder: String
+    var info: SubjectInfo?
+    var labelSource: LabelSource?
+    var confidence: Double?
+    var included: Bool
+    /// Where the file is now, relative to the folder being sorted ("" = top level).
+    var currentFolder: String
+
+    var id: String { fileID }
     var fileName: String { source.lastPathComponent }
 }
 
 struct CompletedMove: Hashable {
     let from: URL
     let to: URL
+    let root: URL
 }
 
 struct SortResult {
@@ -59,50 +96,18 @@ struct SortResult {
 enum FileSorter {
     private static let fm = FileManager.default
 
-    // MARK: Scanning (read-only)
+    // MARK: Destinations for the non-AI modes
 
-    /// Files at the top level of `folder`. Subfolders (including ones we created
-    /// earlier) and hidden files are left alone.
-    static func looseFiles(in folder: URL) throws -> [LooseFile] {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .contentModificationDateKey]
-        let items = try fm.contentsOfDirectory(at: folder,
-                                               includingPropertiesForKeys: keys,
-                                               options: [.skipsHiddenFiles])
-        return items.compactMap { url in
-            let values = try? url.resourceValues(forKeys: Set(keys))
-            // Skip plain folders, but treat packages (.app, .pages bundles) as files.
-            if values?.isDirectory == true && values?.isPackage != true { return nil }
-            if url.pathExtension.lowercased() == "icloud" { return nil } // iCloud placeholder stubs
-            return LooseFile(url: url, modified: values?.contentModificationDate ?? Date())
+    static func folder(for file: IndexedFile, mode: SortMode) -> String {
+        switch mode {
+        case .subject, .type:
+            return category(for: file.url)
+        case .month:
+            return monthFormatter.string(from: file.modified)
+        case .fileExtension:
+            let ext = file.url.pathExtension.uppercased()
+            return ext.isEmpty ? "No Extension" : ext
         }
-        .sorted { $0.url.lastPathComponent.lowercased() < $1.url.lastPathComponent.lowercased() }
-    }
-
-    /// Names of the existing subfolders of `folder` (used to keep AI names consistent).
-    static func subfolderNames(of folder: URL) -> [String] {
-        let items = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey],
-                                                 options: [.skipsHiddenFiles])) ?? []
-        return items.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-            .map(\.lastPathComponent)
-            .sorted()
-    }
-
-    /// Plans for the non-AI modes. (Subject mode is planned by SorterModel.)
-    static func plan(folder: URL, mode: SortMode) throws -> [PlannedMove] {
-        try looseFiles(in: folder).map { file in
-            let dest: String
-            switch mode {
-            case .subject, .type:
-                dest = category(for: file.url)
-            case .month:
-                dest = monthFormatter.string(from: file.modified)
-            case .fileExtension:
-                let ext = file.url.pathExtension.uppercased()
-                dest = ext.isEmpty ? "No Extension" : ext
-            }
-            return PlannedMove(source: file.url, folder: dest)
-        }
-        .sorted { ($0.destinationFolder, $0.fileName.lowercased()) < ($1.destinationFolder, $1.fileName.lowercased()) }
     }
 
     private static let monthFormatter: DateFormatter = {
@@ -120,6 +125,13 @@ enum FileSorter {
         if s.count > 60 { s = String(s.prefix(60)).trimmingCharacters(in: .whitespaces) }
         if s.isEmpty || s.lowercased() == "unknown" || s.lowercased() == "none" { return fallback }
         return s
+    }
+
+    /// Path of `url` relative to `base` ("" when they're the same folder).
+    static func relativePath(of url: URL, to base: URL) -> String {
+        let p = url.path, b = base.path
+        if p == b { return "" }
+        return p.hasPrefix(b + "/") ? String(p.dropFirst(b.count + 1)) : p
     }
 
     private static let overrides: [String: String] = [
@@ -152,46 +164,55 @@ enum FileSorter {
 
     // MARK: Moving
 
-    static func apply(_ plan: [PlannedMove], in folder: URL) -> SortResult {
+    /// Moves every included file into `scope/<destinationFolder>/`.
+    static func apply(_ plan: [PlannedMove], in scope: URL, removeEmptyFolders: Bool) -> SortResult {
         var result = SortResult()
-        for move in plan {
-            let destDir = folder.appendingPathComponent(move.destinationFolder, isDirectory: true)
+        var sourceDirs = Set<URL>()
+        for move in plan where move.included {
+            let destDir = scope.appendingPathComponent(move.destinationFolder, isDirectory: true)
             do {
                 try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
                 let target = uniqueURL(destDir.appendingPathComponent(move.fileName))
                 try coordinatedMove(from: move.source, to: target)
-                result.moves.append(CompletedMove(from: move.source, to: target))
+                result.moves.append(CompletedMove(from: move.source, to: target, root: scope))
+                sourceDirs.insert(move.source.deletingLastPathComponent())
             } catch {
                 result.failures.append("\(move.fileName): \(error.localizedDescription)")
             }
         }
+        if removeEmptyFolders {
+            for dir in sourceDirs { removeEmptyAncestors(from: dir, within: scope) }
+        }
         return result
     }
 
-    /// Puts every file back where it was and removes folders left empty
-    /// (including nested Subject/Unit/Year folders).
+    /// Puts every file back where it was and removes folders left empty.
     static func undo(_ moves: [CompletedMove]) -> SortResult {
         var result = SortResult()
-        var emptied: [(dir: URL, root: URL)] = []
+        var emptied: [(URL, URL)] = []
         for move in moves.reversed() {
             do {
+                try fm.createDirectory(at: move.from.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let back = uniqueURL(move.from)
                 try coordinatedMove(from: move.to, to: back)
-                result.moves.append(CompletedMove(from: move.to, to: back))
-                emptied.append((move.to.deletingLastPathComponent(), move.from.deletingLastPathComponent()))
+                result.moves.append(CompletedMove(from: move.to, to: back, root: move.root))
+                emptied.append((move.to.deletingLastPathComponent(), move.root))
             } catch {
                 result.failures.append("\(move.to.lastPathComponent): \(error.localizedDescription)")
             }
         }
-        for (start, root) in emptied {
-            var dir = start.standardizedFileURL
-            let stop = root.standardizedFileURL
-            while dir.path.hasPrefix(stop.path + "/") && isEmptyFolder(dir) {
-                try? fm.removeItem(at: dir)
-                dir = dir.deletingLastPathComponent()
-            }
-        }
+        for (dir, root) in emptied { removeEmptyAncestors(from: dir, within: root) }
         return result
+    }
+
+    /// Deletes `start` and its parents while they're empty, never touching `root` itself.
+    private static func removeEmptyAncestors(from start: URL, within root: URL) {
+        var dir = start.standardizedFileURL
+        let stop = root.standardizedFileURL.path
+        while dir.path.hasPrefix(stop + "/") && isEmptyFolder(dir) {
+            try? fm.removeItem(at: dir)
+            dir = dir.deletingLastPathComponent()
+        }
     }
 
     private static func isEmptyFolder(_ dir: URL) -> Bool {
