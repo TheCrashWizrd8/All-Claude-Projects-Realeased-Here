@@ -131,7 +131,7 @@ final class SorterModel: ObservableObject {
         root = url
         rescan()
         // Log window state for the automated screenshot check.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.5) {
             let info = NSApp.windows.map {
                 "\($0.className) frame=\(NSStringFromRect($0.frame)) visible=\($0.isVisible) onScreen=\($0.isOnActiveSpace) min=\($0.isMiniaturized) level=\($0.level.rawValue) screen=\($0.screen.map { NSStringFromRect($0.frame) } ?? "none")"
             }

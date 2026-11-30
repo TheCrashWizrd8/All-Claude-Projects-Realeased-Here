@@ -1,13 +1,13 @@
+import AppKit
 import SwiftUI
 
 @main
 struct MacFileSorterApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = SorterModel()
 
     init() {
-        // Always open a fresh main window. Restoring old window state could bring the
-        // app back with no window if it was closed while a sheet (e.g. Options) was open.
-        UserDefaults.standard.register(defaults: ["NSQuitAlwaysKeepsWindows": false])
+        // Always open a fresh main window instead of restoring old window state.
         UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
     }
 
@@ -19,6 +19,37 @@ struct MacFileSorterApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1080, height: 720)
-        .handlesExternalEvents(matching: ["*"])
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Safety net: macOS occasionally starts the app without creating its window.
+        // If there's still no window shortly after launch, open one (same as File › New Window).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { Self.ensureWindow() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { Self.ensureWindow() }
+    }
+
+    /// Clicking the Dock icon with no window open brings one back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { Self.ensureWindow() }
+        return true
+    }
+
+    static func ensureWindow() {
+        let hasWindow = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
+        guard !hasWindow else { return }
+        if let item = newWindowMenuItem(in: NSApp.mainMenu), let action = item.action {
+            NSApp.sendAction(action, to: item.target, from: item)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private static func newWindowMenuItem(in menu: NSMenu?) -> NSMenuItem? {
+        for item in menu?.items ?? [] {
+            if item.keyEquivalent == "n" && item.keyEquivalentModifierMask == .command && item.action != nil { return item }
+            if let found = newWindowMenuItem(in: item.submenu) { return found }
+        }
+        return nil
     }
 }
