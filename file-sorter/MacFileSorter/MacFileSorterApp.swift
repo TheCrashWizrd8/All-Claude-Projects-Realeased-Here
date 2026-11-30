@@ -4,7 +4,6 @@ import SwiftUI
 @main
 struct MacFileSorterApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = SorterModel()
 
     init() {
         // Always open a fresh main window instead of restoring old window state.
@@ -12,13 +11,24 @@ struct MacFileSorterApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            ContentView()
-                .environmentObject(model)
-                .frame(minWidth: 900, minHeight: 600)
+        // Every window gets its own folder, scan, analysis and Undo (File › New Window, ⌘N).
+        WindowGroup(id: "sorter") {
+            SorterWindow()
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1080, height: 720)
+    }
+}
+
+/// One independent sorter. The first window remembers its folder between launches.
+struct SorterWindow: View {
+    @StateObject private var model = SorterModel(primary: SorterModel.claimPrimary())
+
+    var body: some View {
+        ContentView()
+            .environmentObject(model)
+            .frame(minWidth: 900, minHeight: 600)
+            .navigationTitle(model.root?.lastPathComponent ?? "File Sorter")
     }
 }
 

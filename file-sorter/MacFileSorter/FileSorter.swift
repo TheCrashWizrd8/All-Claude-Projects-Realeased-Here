@@ -75,8 +75,11 @@ struct PlannedMove: Identifiable, Hashable {
     var labelSource: LabelSource?
     var confidence: Double?
     var included: Bool
-    /// Where the file is now, relative to the folder being sorted ("" = top level).
+    /// Where the file is now, relative to the folder being sorted ("" = top level),
+    /// or "OtherFolder/…" for files being combined in from another folder.
     var currentFolder: String
+    /// True if the file comes from another folder being combined into this one.
+    var fromOtherFolder: Bool = false
 
     var id: String { fileID }
     var fileName: String { source.lastPathComponent }
@@ -165,7 +168,7 @@ enum FileSorter {
     // MARK: Moving
 
     /// Moves every included file into `scope/<destinationFolder>/`.
-    static func apply(_ plan: [PlannedMove], in scope: URL, removeEmptyFolders: Bool) -> SortResult {
+    static func apply(_ plan: [PlannedMove], in scope: URL, removeEmptyFolders: Bool, sourceRoots: [URL] = []) -> SortResult {
         var result = SortResult()
         var sourceDirs = Set<URL>()
         for move in plan where move.included {
@@ -181,7 +184,12 @@ enum FileSorter {
             }
         }
         if removeEmptyFolders {
-            for dir in sourceDirs { removeEmptyAncestors(from: dir, within: scope) }
+            for dir in sourceDirs {
+                // Tidy up inside whichever folder the file came from (never deleting that folder itself).
+                let p = dir.standardizedFileURL.path
+                let root = ([scope] + sourceRoots).first { p.hasPrefix($0.standardizedFileURL.path + "/") }
+                if let root { removeEmptyAncestors(from: dir, within: root) }
+            }
         }
         return result
     }

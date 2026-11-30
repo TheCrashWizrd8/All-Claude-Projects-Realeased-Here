@@ -79,8 +79,10 @@ struct ContentView: View {
 
 private struct Sidebar: View {
     @EnvironmentObject private var model: SorterModel
+    @Environment(\.openWindow) private var openWindow
     @Binding var showPicker: Bool
     @Binding var sheet: ActiveSheet?
+    @State private var pickCombine = false
 
     var body: some View {
         List(selection: Binding<String?>(
@@ -100,7 +102,33 @@ private struct Sidebar: View {
                         }
                     }
                 }
+                Section {
+                    ForEach(model.combineSources, id: \.self) { source in
+                        HStack {
+                            Label(source.lastPathComponent, systemImage: "tray.and.arrow.down")
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(model.combineSourceFileCount(source))")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        .help(source.path)
+                        .contextMenu {
+                            Button("Stop Combining “\(source.lastPathComponent)”") { model.removeCombineSource(source) }
+                            Button("Show in Finder") { model.reveal(source) }
+                        }
+                    }
+                    Button { pickCombine = true } label: {
+                        Label("Add Folders to Combine…", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(model.isAnalyzing || model.isWorking)
+                } header: {
+                    Text("Combine into “\(model.scopeName)”")
+                }
             }
+        }
+        .fileImporter(isPresented: $pickCombine, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { model.addCombineSources(urls) }
         }
         .listStyle(.sidebar)
         .overlay {
@@ -120,6 +148,12 @@ private struct Sidebar: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(model.isAnalyzing || model.isWorking)
+
+                Button { openWindow(id: "sorter") } label: {
+                    Label("New Window", systemImage: "macwindow.badge.plus")
+                }
+                .buttonStyle(.plain)
+                .help("Sort another folder at the same time (⌘N)")
 
                 Button { sheet = .course } label: {
                     Label("Subjects & Units…", systemImage: "books.vertical")

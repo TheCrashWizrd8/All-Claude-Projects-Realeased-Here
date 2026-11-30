@@ -9,6 +9,7 @@ struct ScopeStats {
     var pinned = 0
     var skipped = 0
     var inSkippedFolders = 0
+    var fromOtherFolders = 0
 }
 
 @MainActor
@@ -73,13 +74,27 @@ final class SorterModel: ObservableObject {
     @Published var message: String?
 
     // MARK: Learning
-    let memory = LearnedMemory()
+    /// Shared by every window, so they all learn from each other.
+    let memory = LearnedMemory.shared
+
+    /// The first window remembers its folder between launches; extra windows start fresh.
+    let isPrimary: Bool
+    private static var primaryClaimed = false
+    static func claimPrimary() -> Bool {
+        defer { primaryClaimed = true }
+        return !primaryClaimed
+    }
+
+    // MARK: Combine folders: other folders whose files get sorted into this one
+    @Published private(set) var combineSources: [URL] = []
+    private let combineKey = "combineSourceBookmarks"
     @Published private(set) var memoryCount = 0
 
     private let defaults = UserDefaults.standard
     private let bookmarkKey = "savedFolderBookmark"
 
-    init() {
+    init(primary: Bool = true) {
+        isPrimary = primary
         let d = UserDefaults.standard
         mode = SortMode(rawValue: d.string(forKey: "mode") ?? "") ?? .subject
         template = FolderTemplate(rawValue: d.string(forKey: "template") ?? "") ?? .subjectUnitYear
@@ -102,12 +117,16 @@ final class SorterModel: ObservableObject {
         skippedFolders = d.stringArray(forKey: "skippedFolders") ?? []
         skippedFolderNames = d.string(forKey: "skippedFolderNames") ?? ""
         memoryCount = memory.count
-        if !startDemoIfRequested() { restoreFolder() }
+        if isPrimary && !startDemoIfRequested() {
+            restoreCombineSources()
+            restoreFolder()
+        }
     }
 
     // MARK: Demo mode (only used by the automated screenshot check: --demo-folder <path>)
 
     private var pendingScopePath: String?
+    private var rescanQueued = false
     let demoArgs = ProcessInfo.processInfo.arguments
 
     func demoValue(_ flag: String) -> String? {
@@ -169,7 +188,72 @@ final class SorterModel: ObservableObject {
         lastMoves = []
         justSorted = nil
         saveBookmark(for: url)
+        // A combine source can't be the folder itself or overlap with it.
+        for source in combineSources where Self.overlaps(source, url) { removeCombineSource(source) }
         rescan()
+    }
+
+    // MARK: Combining folders
+
+    static func overlaps(_ a: URL, _ b: URL) -> Bool {
+        let p = a.standardizedFileURL.path, q = b.standardizedFileURL.path
+        return p == q || p.hasPrefix(q + "/") || q.hasPrefix(p + "/")
+    }
+
+    func addCombineSources(_ urls: [URL]) {
+        var refused: [String] = []
+        for url in urls {
+            if let root, Self.overlaps(url, root) { refused.append(url.lastPathComponent); continue }
+            if combineSources.contains(where: { Self.overlaps($0, url) }) { refused.append(url.lastPathComponent); continue }
+            guard url.startAccessingSecurityScopedResource() else { refused.append(url.lastPathComponent); continue }
+            combineSources.append(url)
+        }
+        if !refused.isEmpty {
+            message = "Not added (it's already part of this window, overlaps another folder, or couldn't be opened): " + refused.joined(separator: ", ")
+        }
+        saveCombineSources()
+        rescan()
+    }
+
+    func removeCombineSource(_ url: URL) {
+        guard let i = combineSources.firstIndex(of: url) else { return }
+        // Keep access while Undo might still need to move files back there.
+        if !lastMoves.contains(where: { $0.from.path.hasPrefix(url.path + "/") }) {
+            url.stopAccessingSecurityScopedResource()
+        }
+        combineSources.remove(at: i)
+        saveCombineSources()
+        files.removeAll { $0.url.path.hasPrefix(url.path + "/") }
+        rebuildPlan()
+    }
+
+    /// The combine source a file came from, if any.
+    func combineSource(of file: URL) -> URL? {
+        combineSources.first { file.path.hasPrefix($0.path + "/") }
+    }
+
+    func combineSourceFileCount(_ url: URL) -> Int {
+        files.filter { $0.url.path.hasPrefix(url.path + "/") }.count
+    }
+
+    private func saveCombineSources() {
+        guard isPrimary else { return }
+        let data = combineSources.compactMap {
+            try? $0.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        }
+        defaults.set(data, forKey: combineKey)
+    }
+
+    private func restoreCombineSources() {
+        let saved = defaults.array(forKey: combineKey) as? [Data] ?? []
+        for data in saved {
+            var stale = false
+            if let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
+                                  relativeTo: nil, bookmarkDataIsStale: &stale),
+               url.startAccessingSecurityScopedResource() {
+                combineSources.append(url)
+            }
+        }
     }
 
     func select(_ node: FolderNode) {
@@ -184,6 +268,7 @@ final class SorterModel: ObservableObject {
     }
 
     private func saveBookmark(for url: URL) {
+        guard isPrimary else { return }
         if let data = try? url.bookmarkData(options: .withSecurityScope,
                                              includingResourceValuesForKeys: nil, relativeTo: nil) {
             defaults.set(data, forKey: bookmarkKey)
@@ -204,14 +289,20 @@ final class SorterModel: ObservableObject {
     // MARK: Scanning (fast; reads stored labels, never calls the AI)
 
     func rescan() {
-        guard let root, !isScanning else { return }
+        guard let root else { return }
+        // A scan is already running: run again when it finishes so nothing is missed.
+        guard !isScanning else { rescanQueued = true; return }
         isScanning = true
+        let sources = combineSources
         Task.detached(priority: .userInitiated) {
             let result = Scanner.scan(root)
+            // Folders being combined in: only their files are needed, not their trees.
+            let extra = sources.flatMap { Scanner.scan($0).files }
             await MainActor.run {
-                self.files = result.files
+                self.files = result.files + extra
                 self.tree = result.tree
                 self.isScanning = false
+                if self.rescanQueued { self.rescanQueued = false; self.rescan() }
                 if let s = self.scope, result.tree.find(s.path) == nil { self.scope = nil }
                 if let p = self.pendingScopePath, let node = result.tree.find(p) {
                     self.scope = node.url
@@ -233,12 +324,14 @@ final class SorterModel: ObservableObject {
     /// minus those inside skipped folders.
     func scopedFiles() -> (files: [IndexedFile], hidden: Int) {
         guard let s = scopeURL else { return ([], 0) }
-        let base = s.path
         let skipper = self.skipper
         var hidden = 0
+        // The selected folder, plus every folder being combined into it.
+        let bases = [s.path] + combineSources.map(\.path)
         let list = files.filter { file in
             let parent = file.url.deletingLastPathComponent().path
-            guard includeSubfolders ? (parent == base || parent.hasPrefix(base + "/")) : parent == base else { return false }
+            guard let base = bases.first(where: { parent == $0 || parent.hasPrefix($0 + "/") }) else { return false }
+            guard includeSubfolders || parent == base else { return false }
             if skipper.skips(fileIn: parent, sortingFrom: base) { hidden += 1; return false }
             return true
         }
@@ -305,13 +398,24 @@ final class SorterModel: ObservableObject {
             } else {
                 dest = FileSorter.folder(for: file, mode: mode)
             }
-            let current = FileSorter.relativePath(of: file.url.deletingLastPathComponent(), to: s)
-            if current.lowercased() == dest.lowercased() { st.inPlace += 1; continue }
+            let parent = file.url.deletingLastPathComponent()
+            let otherSource = combineSource(of: file.url)
+            let current: String
+            if let otherSource {
+                // Show where it's coming from, e.g. "Desktop › Notes".
+                let rel = FileSorter.relativePath(of: parent, to: otherSource)
+                current = otherSource.lastPathComponent + (rel.isEmpty ? "" : "/" + rel)
+                st.fromOtherFolders += 1
+            } else {
+                current = FileSorter.relativePath(of: parent, to: s)
+                if current.lowercased() == dest.lowercased() { st.inPlace += 1; continue }
+            }
 
             result.append(PlannedMove(fileID: file.id, source: file.url, destinationFolder: dest, info: info,
                                       labelSource: mode == .subject ? file.meta?.source : nil,
                                       confidence: file.meta?.confidence,
-                                      included: !excluded.contains(file.id), currentFolder: current))
+                                      included: !excluded.contains(file.id), currentFolder: current,
+                                      fromOtherFolder: otherSource != nil))
         }
         plan = result.sorted {
             ($0.destinationFolder, $0.fileName.lowercased()) < ($1.destinationFolder, $1.fileName.lowercased())
@@ -611,9 +715,10 @@ final class SorterModel: ObservableObject {
         }
 
         let removeEmpty = removeEmptyFolders
+        let sources = combineSources
         isWorking = true
         Task.detached {
-            let result = FileSorter.apply(moves, in: s, removeEmptyFolders: removeEmpty)
+            let result = FileSorter.apply(moves, in: s, removeEmptyFolders: removeEmpty, sourceRoots: sources)
             await MainActor.run {
                 self.lastMoves = result.moves
                 self.justSorted = result.moves.count

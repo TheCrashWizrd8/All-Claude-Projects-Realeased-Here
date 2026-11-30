@@ -197,6 +197,10 @@ private struct ScopeScreen: View {
                     Pill(symbol: "tag", text: "\(s.labelled) labelled")
                     if s.needsAnalysis > 0 { Pill(symbol: "sparkles", text: "\(s.needsAnalysis) need analysis") }
                 }
+                if s.fromOtherFolders > 0 {
+                    Pill(symbol: "tray.and.arrow.down", text: "\(s.fromOtherFolders) from combined folders")
+                        .help("Files from the folders under “Combine into” in the sidebar will be moved into this folder")
+                }
                 if s.inPlace > 0 { Pill(symbol: "checkmark.circle", text: "\(s.inPlace) already in place") }
                 if s.pinned > 0 {
                     Button { sheet = .pinned } label: { Pill(symbol: "pin.fill", text: "\(s.pinned) pinned") }
@@ -465,7 +469,7 @@ private struct FileRow: View {
                 Text(move.fileName).lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 6) {
                     Text("→ " + move.destinationFolder.replacingOccurrences(of: "/", with: " › "))
-                    if showFrom && !move.currentFolder.isEmpty {
+                    if (showFrom || move.fromOtherFolder) && !move.currentFolder.isEmpty {
                         Text("from " + move.currentFolder.replacingOccurrences(of: "/", with: " › "))
                             .foregroundStyle(.white.opacity(0.5))
                     }

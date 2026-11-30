@@ -75,6 +75,9 @@ struct LearnedGuess {
 /// Everything you've sorted or corrected, remembered as (vector → label) pairs.
 /// Stored in the app's own container (~/Library/Containers/…/Application Support/FileSorter).
 final class LearnedMemory {
+    /// One memory for the whole app, shared by every window.
+    static let shared = LearnedMemory()
+
     private(set) var examples: [LearnedExample] = []
     private var vectors: [[Float]] = []
     private let maxExamples = 5000

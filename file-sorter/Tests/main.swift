@@ -87,6 +87,23 @@ let r2 = FileSorter.apply([PlannedMove(fileID: dupe.path, source: dupe, destinat
                           in: inbox, removeEmptyFolders: false)
 check(r2.moves.first?.to.lastPathComponent == "Report (2).txt", "name clash renamed, never overwritten")
 
+print("Combining folders")
+_ = write("desk/Notes/physics.txt", "Projectile motion")
+_ = write("desk/keep.txt", "stays")
+let desk = tmp.appendingPathComponent("desk")
+let pfile = desk.appendingPathComponent("Notes/physics.txt")
+let combined = FileSorter.apply([PlannedMove(fileID: pfile.path, source: pfile, destinationFolder: "Physics/Module 5",
+                                             info: nil, labelSource: nil, confidence: nil, included: true,
+                                             currentFolder: "desk/Notes", fromOtherFolder: true)],
+                                in: inbox, removeEmptyFolders: true, sourceRoots: [desk])
+check(combined.failures.isEmpty && fm.fileExists(atPath: inbox.appendingPathComponent("Physics/Module 5/physics.txt").path),
+      "file from another folder is sorted into this folder")
+check(!fm.fileExists(atPath: desk.appendingPathComponent("Notes").path), "emptied folder in the other folder is tidied up")
+check(fm.fileExists(atPath: desk.path), "the other folder itself is never deleted")
+let uncombined = FileSorter.undo(combined.moves)
+check(uncombined.failures.isEmpty && fm.fileExists(atPath: pfile.path), "undo sends it back to the other folder")
+check(!fm.fileExists(atPath: inbox.appendingPathComponent("Physics").path), "undo removes the folders it made")
+
 print("Learning from past sorts")
 let memory = LearnedMemory()
 memory.forget()
