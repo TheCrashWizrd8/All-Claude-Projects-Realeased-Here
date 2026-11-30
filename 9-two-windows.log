@@ -1,0 +1,10 @@
+demo: window 1 analysing 263 files
+demo: duplicates 2 identical groups, 1 version groups, 1 clutter
+demo: window 2 analysing 250 files
+demo: duplicates 0 identical groups, 0 version groups, 0 clutter
+windows: 2 active=false hidden=false
+SwiftUI.AppKitWindow frame={{0, 62}, {1024, 681}} visible=true onScreen=true min=false level=0 screen={{0, 0}, {1024, 768}}
+SwiftUI.AppKitWindow frame={{0, 59}, {1024, 684}} visible=true onScreen=true min=false level=0 screen={{0, 0}, {1024, 768}}
+windows: 2 active=false hidden=false
+SwiftUI.AppKitWindow frame={{0, 62}, {1024, 681}} visible=true onScreen=true min=false level=0 screen={{0, 0}, {1024, 768}}
+SwiftUI.AppKitWindow frame={{0, 59}, {1024, 684}} visible=true onScreen=true min=false level=0 screen={{0, 0}, {1024, 768}}
