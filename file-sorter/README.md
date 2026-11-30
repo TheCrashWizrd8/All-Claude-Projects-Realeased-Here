@@ -45,6 +45,11 @@ In Options, "Year" can mean:
 - **Calendar year**: a year written in the file, otherwise its last-modified year.
 - **School year / grade**: a year level written in the file, e.g. "Year 10".
 
+## Skipping folders
+- **Right-click a folder in the sidebar → Skip This Folder.** Its files, including everything inside it, are left out when you analyse or sort any folder above it.
+  You can still select it and sort it on its own. Right-click again to stop skipping it.
+- **Options → Always skip folders named**, e.g. `Subs, Games`, skips every folder with that name, wherever it is.
+
 ## More options
 - Folder layout: Subject › Unit › Year, Year › Subject › Unit, Subject › Year, and more
 - Leave files the AI can't place where they are
