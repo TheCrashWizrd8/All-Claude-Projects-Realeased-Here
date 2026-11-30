@@ -23,6 +23,9 @@ jobs:
           xcode-version: latest-stable
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Vector calibration (info only)
+        run: ./Tests/run-calibrate.sh
+        continue-on-error: true
       - name: Run logic tests
         run: ./Tests/run-tests.sh
       - name: Build app and DMG
