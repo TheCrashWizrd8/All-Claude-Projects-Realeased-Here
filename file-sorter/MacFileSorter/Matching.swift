@@ -21,6 +21,7 @@ struct TopicMatcher {
         "experiments", "worked solutions", "equations", "equation", "graphs", "energy", "forces", "reactions",
         "chemicals", "materials", "mechanics", "fields", "hsc", "notes", "homework", "questions", "industry",
         "communication", "teamwork", "investigation", "theatre", "events", "shows",
+        "maximum", "minimum", "velocity", "motion", "effect", "force", "calculate", "explain", "describe",
     ]
 
     private static let aliases: [String: [String]] = [
@@ -114,8 +115,9 @@ struct TopicMatcher {
 
     /// Whole-word occurrences, allowing simple plurals.
     static func count(_ phrase: String, in padded: String) -> Int {
-        var variants = [phrase, phrase + "s", phrase + "es"]
-        if phrase.hasSuffix("s") && phrase.count > 4 { variants.append(String(phrase.dropLast())) }
+        var variants: Set<String> = [phrase, phrase + "s", phrase + "es"]
+        if phrase.hasSuffix("es") && phrase.count > 5 { variants.insert(String(phrase.dropLast(2))) }
+        if phrase.hasSuffix("s") && phrase.count > 4 { variants.insert(String(phrase.dropLast())) }
         var n = 0
         for v in variants { n += padded.components(separatedBy: " \(v) ").count - 1 }
         return n
@@ -147,11 +149,15 @@ enum CoursePipeline {
         // Stage 1: subject.
         var subject: String
         var confidence = top.score / max(top.score + second, 0.001)
-        if top.score >= 3 && top.score >= 2 * max(second, 0.5) {
+        let candidates = subjects.filter { $0.score > 0 }
+        if top.score >= 2 && top.score >= 2 * max(second, 0.5) {
             subject = top.name
+        } else if candidates.count == 1 && top.score >= 1 {
+            subject = top.name // only one subject has any evidence
         } else if let classifier {
             usedAI = true
-            let options = matcher.subjectNames
+            // Only offer the subjects the topic words point to (small models do much better with fewer options).
+            let options = candidates.count >= 2 ? candidates.prefix(3).map(\.name) : matcher.subjectNames
             let descriptions = options.map { name -> String in
                 let s = course.subjects.first { $0.name == name }
                 let units = s?.units.map(\.name).joined(separator: "; ") ?? ""
@@ -164,6 +170,8 @@ enum CoursePipeline {
             let answer = try await classifier.choose(input, options: options, descriptions: descriptions)
             year = answer.year
             guard let picked = options.first(where: { TopicMatcher.normalize($0) == TopicMatcher.normalize(answer.choice) }) else {
+                // "Not schoolwork": trust it only if no topic words were found at all.
+                if top.score > 0 { subject = top.name; confidence = 0.4; return try await finish() }
                 return Result(info: SubjectInfo(subject: "Unsorted", unit: "", year: year), source: .ai, confidence: nil,
                               note: "AI: not schoolwork")
             }
@@ -175,12 +183,15 @@ enum CoursePipeline {
             return nil // no evidence and no AI available
         }
 
+        return try await finish()
+
         // Stage 2: module within that subject.
+        func finish() async throws -> Result {
         let units = matcher.rankUnits(of: subject, fileName: fileName, text: excerpt)
         var unit = "General"
         if let topU = units.first {
             let secondU = units.dropFirst().first?.score ?? 0
-            if topU.score >= 2 && topU.score >= 2 * max(secondU, 0.5) {
+            if topU.score >= 1.5 && topU.score >= 2 * max(secondU, 0.5) {
                 unit = topU.name
             } else if let classifier, units.count > 1 {
                 usedAI = true
@@ -207,6 +218,7 @@ enum CoursePipeline {
                       source: usedAI ? .ai : .topics,
                       confidence: usedAI ? nil : confidence,
                       note: note)
+        }
     }
 
     private static func evidence(_ ranked: [TopicMatcher.Ranked]) -> String {

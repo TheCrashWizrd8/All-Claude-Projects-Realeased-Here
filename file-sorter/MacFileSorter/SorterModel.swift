@@ -106,6 +106,10 @@ final class SorterModel: ObservableObject {
         // First launch: start with your HSC subjects and modules (editable in Subjects & Units).
         subjects = d.data(forKey: "subjects")
             .flatMap { try? JSONDecoder().decode([CourseSubject].self, from: $0) } ?? HSC.mySubjects
+        if d.integer(forKey: "hscTopicsVersion") < HSC.topicsVersion {
+            subjects = HSC.mergeImprovedTopics(into: subjects)
+            d.set(HSC.topicsVersion, forKey: "hscTopicsVersion")
+        }
         schoolPeriods = d.data(forKey: "schoolPeriods")
             .flatMap { try? JSONDecoder().decode([SchoolPeriod].self, from: $0) } ?? SchoolYears.defaultPeriods
         useLearning = d.object(forKey: "useLearning") as? Bool ?? true

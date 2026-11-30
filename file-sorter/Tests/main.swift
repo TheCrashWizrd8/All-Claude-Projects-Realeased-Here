@@ -181,6 +181,10 @@ check(hsc.contains(SubjectInfo(subject: "Physics", unit: "Module 7 - The Nature 
 check(SchoolYears.name(for: SchoolYears.date(2027, 3, 1), in: SchoolYears.defaultPeriods) == "Year 12", "2027 work is Year 12")
 check(SchoolYears.name(for: SchoolYears.date(2026, 5, 1), in: SchoolYears.defaultPeriods) == "Year 11", "earlier 2026 work is Year 11")
 
+let mergedHSC = HSC.mergeImprovedTopics(into: [CourseSubject(name: "Physics", units: [CourseUnit(name: "Module 5 - Advanced Mechanics", topics: "my own words")])])
+check(mergedHSC[0].units[0].topics.hasPrefix("my own words") && mergedHSC[0].units[0].topics.contains("projectile"),
+      "improved topics are added to saved subjects without removing your words")
+
 print("Skipping folders")
 let skipper = FolderSkipper(paths: ["/r/Games"], names: " subs , Node_Modules")
 check(skipper.skips(fileIn: "/r/Games", sortingFrom: "/r"), "file directly in a skipped folder is left out")
