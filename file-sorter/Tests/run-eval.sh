@@ -8,5 +8,5 @@ S=MacFileSorter
 cp Tests/eval.swift build/eval/main.swift
 xcrun swiftc -O -o build/eval/eval \
   $S/FileSorter.swift $S/FileIndex.swift $S/FileMetadata.swift $S/Learning.swift $S/SubjectClassifier.swift \
-  $S/TextExtractor.swift $S/SchoolYears.swift $S/Course.swift $S/HSC.swift $S/Matching.swift build/eval/main.swift
+  $S/TextExtractor.swift $S/SchoolYears.swift $S/Course.swift $S/HSC.swift $S/Matching.swift $S/DocumentDates.swift build/eval/main.swift
 ./build/eval/eval "$@"

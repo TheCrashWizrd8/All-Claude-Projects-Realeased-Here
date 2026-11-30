@@ -36,6 +36,14 @@ struct FileMeta: Codable, Hashable {
     var yearByUser: Bool?
     /// Which version of the sorting method made this label (older AI labels get redone).
     var pipeline: Int?
+    /// When the work was really done (from dates inside the document or written on it).
+    var workDate: Date?
+    /// A school year written on the file, e.g. "Year 11".
+    var writtenYear: String?
+    /// Where the date came from, e.g. "document's created date".
+    var dateFrom: String?
+    /// Which version of the date reader filled in the fields above.
+    var dateVersion: Int?
     var labeledAt: Date
 
     init(subject: String, unit: String, year: String, source: LabelSource, confidence: Double?,
@@ -119,5 +127,14 @@ enum VectorCodec {
     static func similarity(_ a: [Float], _ b: [Float]) -> Float {
         guard a.count == b.count, !a.isEmpty else { return 0 }
         return vDSP.dot(a, b)
+    }
+}
+
+extension FileMeta {
+    mutating func apply(_ when: WorkDate) {
+        workDate = when.date
+        writtenYear = when.writtenYear
+        dateFrom = when.reason
+        dateVersion = WorkDate.version
     }
 }

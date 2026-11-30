@@ -104,6 +104,7 @@ private struct ScopeScreen: View {
     @Binding var confirmSort: Bool
     @Binding var sheet: ActiveSheet?
     @State private var openGroup: String?
+    @State private var confirmFresh = false
 
     private var groups: [FolderGroup] { FolderGroup.make(from: model.plan) }
 
@@ -151,6 +152,10 @@ private struct ScopeScreen: View {
                 }
                 Spacer()
                 Menu {
+                    Button("Re-sort From Scratch…") { confirmFresh = true }
+                        .disabled(model.isAnalyzing || model.mode != .subject)
+                    Button("Duplicates & Clutter…") { sheet = .duplicates }
+                    Divider()
                     Button("Analyze Everything Here Again") { model.reanalyzeScope() }
                         .disabled(model.isAnalyzing || model.mode != .subject)
                     Button("Clear AI Labels Here") { model.clearAILabels() }
@@ -165,6 +170,13 @@ private struct ScopeScreen: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .confirmationDialog("Re-sort “\(model.scopeName)” from scratch?", isPresented: $confirmFresh) {
+                    Button("Start Over, Keep Labels I Set") { model.startFresh(keepMine: true) }
+                    Button("Start Over Completely") { model.startFresh(keepMine: false) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Every file here is read again and given a new place, ignoring the folders it's in now and anything learned before. Nothing moves until you press Sort, and old folders left empty are removed afterwards. Pinned files stay put.")
+                }
             }
 
             // Two flexible rows so nothing is ever wider than the window.
@@ -202,6 +214,18 @@ private struct ScopeScreen: View {
                         .help("Files from the folders under “Combine into” in the sidebar will be moved into this folder")
                 }
                 if s.inPlace > 0 { Pill(symbol: "checkmark.circle", text: "\(s.inPlace) already in place") }
+                if s.duplicates > 0 {
+                    Button { sheet = .duplicates } label: {
+                        Pill(symbol: "plus.square.on.square", text: "\(s.duplicates) duplicate\(s.duplicates == 1 ? "" : "s")")
+                    }
+                    .buttonStyle(.plain)
+                    .help("Identical copies and older versions. Click to review them.")
+                }
+                if s.clutter > 0 {
+                    Button { sheet = .duplicates } label: { Pill(symbol: "trash", text: "\(s.clutter) clutter") }
+                        .buttonStyle(.plain)
+                        .help("Empty files, leftover lock files and unfinished downloads. Click to review them.")
+                }
                 if s.pinned > 0 {
                     Button { sheet = .pinned } label: { Pill(symbol: "pin.fill", text: "\(s.pinned) pinned") }
                         .buttonStyle(.plain)
@@ -237,7 +261,7 @@ private struct ScopeScreen: View {
         VStack(spacing: 16) {
             if model.isAnalyzing {
                 HeroIcon(symbol: "sparkles")
-                Text("Reading your files…").font(.title2.bold())
+                Text(model.freshStart ? "Starting over: reading every file…" : "Reading your files…").font(.title2.bold())
                 Text("Cards appear as files are analysed.").foregroundStyle(.white.opacity(0.7))
             } else if model.mode == .subject && model.stats.needsAnalysis > 0 {
                 Text(model.stats.needsAnalysis == 1 ? "1 file hasn't been analysed yet"

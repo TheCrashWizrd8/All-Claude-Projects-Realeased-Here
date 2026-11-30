@@ -7,6 +7,7 @@ enum ActiveSheet: Identifiable {
     case options
     case pinned
     case course
+    case duplicates
 
     var id: String {
         switch self {
@@ -15,6 +16,7 @@ enum ActiveSheet: Identifiable {
         case .options: return "options"
         case .pinned: return "pinned"
         case .course: return "course"
+        case .duplicates: return "duplicates"
         }
     }
 }
@@ -56,6 +58,7 @@ struct ContentView: View {
                 switch model.demoValue("--demo-sheet") {
                 case "course": sheet = .course
                 case "options": sheet = .options
+                case "duplicates": sheet = .duplicates
                 default: break
                 }
             }
@@ -68,6 +71,7 @@ struct ContentView: View {
                 case .options: OptionsView()
                 case .pinned: PinnedSheet()
                 case .course: CourseSetupSheet()
+                case .duplicates: DuplicatesSheet()
                 }
             }
             .environmentObject(model)
@@ -355,6 +359,7 @@ private struct OptionsView: View {
 
                 Section("After sorting") {
                     Toggle("Remove folders left empty", isOn: $model.removeEmptyFolders)
+                    Toggle("Put identical copies in a “Duplicates” folder", isOn: $model.setAsideDuplicates)
                 }
             }
             .formStyle(.grouped)
@@ -401,6 +406,11 @@ private struct EditFileSheet: View {
                         HStack(spacing: 6) {
                             SourceBadge(source: meta.source, confidence: meta.confidence)
                             if meta.vector != nil { Text("has vector").font(.caption).foregroundStyle(.secondary) }
+                        }
+                        if let file, let from = meta.dateFrom {
+                            Text("Year from \(from)" + (meta.writtenYear == nil
+                                 ? ": " + model.workDate(file).formatted(date: .abbreviated, time: .omitted) : ""))
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }

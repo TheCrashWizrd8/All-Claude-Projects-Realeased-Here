@@ -213,5 +213,67 @@ check(!skipper.skips(fileIn: "/r/Games", sortingFrom: "/r/Games"), "selecting a 
 check(!skipper.skips(fileIn: "/r/Gamesroom", sortingFrom: "/r"), "similar names are not skipped")
 check(skipper.isSkipped("/r/Games/Saves", under: "/r") && !skipper.isDirectlySkipped("/r/Games/Saves"), "sidebar knows a subfolder is skipped via its parent")
 
+print("Duplicates and clutter")
+let dupDir = tmp.appendingPathComponent("dupes")
+_ = write("dupes/Essay.docx", "My essay about Macbeth and ambition.")
+_ = write("dupes/Old/Essay (1).docx", "My essay about Macbeth and ambition.")
+_ = write("dupes/Essay copy.docx", "My essay about Macbeth and ambition.")
+_ = write("dupes/Lab report.pages", "first draft of the lab report")
+_ = write("dupes/Lab report final.pages", "final lab report with results")
+_ = write("dupes/Module 5.pdf", "projectile motion")
+_ = write("dupes/Module 6.pdf", "electromagnetism")
+_ = write("dupes/~$Essay.docx", "lock")
+_ = write("dupes/movie.crdownload", "partial")
+_ = write("dupes/empty.txt", "")
+let dupScan = Scanner.scan(dupDir)
+let report = DuplicateFinder.find(dupScan.files)
+let names = { (ids: [String]) in Set(ids.map { ($0 as NSString).lastPathComponent }) }
+check(report.identical.count == 1 && names(report.identical[0].ids) == ["Essay.docx", "Essay (1).docx", "Essay copy.docx"],
+      "identical copies found, even in other folders and with other names")
+check(report.identical.first.map { ($0.keep as NSString).lastPathComponent } == "Essay.docx", "the copy without “copy”/“(1)” in its name is kept")
+check(report.versions.count == 1 && names(report.versions[0].ids) == ["Lab report.pages", "Lab report final.pages"],
+      "“Lab report” and “Lab report final” flagged as versions")
+check(!report.groups.contains { names($0.ids).contains("Module 5.pdf") }, "“Module 5” and “Module 6” are NOT duplicates")
+check(Set(report.clutter.map { ($0.fileID as NSString).lastPathComponent }) == ["~$Essay.docx", "movie.crdownload", "empty.txt"],
+      "lock files, unfinished downloads and empty files flagged as clutter")
+check(report.extraCopies.count == 2, "two extra copies to set aside")
+check(DuplicateFinder.stem("Assignment_v3 FINAL.docx") == "assignment" && DuplicateFinder.stem("Unit 2.docx") == "unit 2",
+      "version markers removed from names, but numbers like “Unit 2” kept")
+
+print("Year from the file's own dates")
+let periods = SchoolYears.defaultPeriods
+check(DocumentDates.writtenYear(in: "Yr 11 Chemistry practice paper", periods: periods) == "Year 11", "“Yr 11” written on a file means Year 11")
+check(DocumentDates.writtenYear(in: "Year12 Physics", periods: periods) == "Year 12", "“Year12” (no space) means Year 12")
+check(DocumentDates.writtenYear(in: "Data from the year 2019", periods: periods) == nil, "“year 2019” is not a school year")
+check(DocumentDates.writtenYear(in: "Year 9 revision", periods: periods) == nil, "a year you don't have set up is ignored")
+let written = DocumentDates.writtenDate(in: "Name: Sam   Date: 14 March 2027   Topic: Projectiles")
+check(written.map { Calendar.current.component(.year, from: $0) } == 2027, "a date written on the page is read")
+check(DocumentDates.writtenDate(in: "Due Friday 3pm") == nil, "dates without a year are ignored")
+check(DocumentDates.writtenDate(in: "In 1905 Einstein explained the photoelectric effect") == nil, "historical years are not work dates")
+let core = "<cp:coreProperties><dcterms:created xsi:type=\"dcterms:W3CDTF\">2026-11-02T09:15:00Z</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">2026-11-20T10:00:00Z</dcterms:modified></cp:coreProperties>"
+let od = DocumentDates.officeDates(core)
+check(od.created.map { Calendar.current.component(.month, from: $0) } == 11 && od.modified != nil, "Word's saved created/modified dates are read")
+// A real .docx with a created date of 2 Nov 2026, copied today: should be Year 12 (from 5 Oct 2026), not today's date.
+let docxDir = tmp.appendingPathComponent("docx-src/docProps")
+try fm.createDirectory(at: docxDir, withIntermediateDirectories: true)
+try core.write(to: docxDir.appendingPathComponent("core.xml"), atomically: true, encoding: .utf8)
+let docx = tmp.appendingPathComponent("Physics prac.docx")
+let zip = Process()
+zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+zip.currentDirectoryURL = tmp.appendingPathComponent("docx-src")
+zip.arguments = ["-q", "-r", docx.path, "docProps"]
+try zip.run(); zip.waitUntilExit()
+let now = Date()
+let wd = DocumentDates.find(url: docx, fileName: docx.lastPathComponent, excerpt: "", created: now, modified: now, periods: periods)
+check(wd.reason == "document's created date" && wd.date.map { SchoolYears.name(for: $0, in: periods) } == "Year 12",
+      "a copied Word file uses the date saved inside it (\(wd.reason))")
+let reused = DocumentDates.pick(created: SchoolYears.date(2019, 2, 1), modified: SchoolYears.date(2027, 3, 1))
+check(reused.map { Calendar.current.component(.year, from: $0) } == 2027, "an old template edited years later uses the edit date")
+let plain = write("plain.txt", "Some notes")
+let pd = DocumentDates.find(url: plain, fileName: "plain.txt", excerpt: "Some notes", created: SchoolYears.date(2026, 3, 1), modified: now, periods: periods)
+check(pd.reason == "file dates" && pd.date.map { SchoolYears.name(for: $0, in: periods) } == "Year 11", "files with no inside dates use the earliest Finder date")
+let yw = DocumentDates.find(url: plain, fileName: "Year 11 notes.txt", excerpt: "", created: now, modified: now, periods: periods)
+check(yw.writtenYear == "Year 11", "a year written in the file name wins")
+
 print(failures == 0 ? "\nAll tests passed" : "\n\(failures) test(s) failed")
 exit(failures == 0 ? 0 : 1)

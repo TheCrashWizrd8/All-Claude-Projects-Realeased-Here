@@ -10,6 +10,8 @@ struct ScopeStats {
     var skipped = 0
     var inSkippedFolders = 0
     var fromOtherFolders = 0
+    var duplicates = 0
+    var clutter = 0
 }
 
 @MainActor
@@ -56,6 +58,19 @@ final class SorterModel: ObservableObject {
     var skipper: FolderSkipper { FolderSkipper(paths: skippedFolders, names: skippedFolderNames) }
 
     // MARK: Plan for the current subfolder
+    /// Put extra identical copies in a "Duplicates" folder when sorting.
+    @Published var setAsideDuplicates: Bool { didSet { save(setAsideDuplicates, "setAsideDuplicates"); rebuildPlan() } }
+    /// Duplicates and clutter across everything scanned (see `duplicatesInScope`).
+    @Published private(set) var duplicates = DuplicateReport()
+    @Published private(set) var isFindingDuplicates = false
+    private let hashCache = DuplicateFinder.HashCache()
+    private var duplicatesTask: Task<Void, Never>?
+    private var datesTask: Task<Void, Never>?
+    /// Set by "Re-sort from scratch": the next analysis ignores what was learned before,
+    /// and the next sort tidies away the old, emptied folders.
+    @Published private(set) var freshStart = false
+    private var ignoreLearningOnce = false
+
     @Published private(set) var plan: [PlannedMove] = []
     @Published private(set) var stats = ScopeStats()
     @Published var excluded: Set<String> = [] { didSet { rebuildPlan() } }
@@ -122,6 +137,7 @@ final class SorterModel: ObservableObject {
         skipAppsAndInstallers = d.object(forKey: "skipApps") as? Bool ?? true
         ignoredExtensions = d.string(forKey: "ignoredExtensions") ?? ""
         removeEmptyFolders = d.object(forKey: "removeEmptyFolders") as? Bool ?? true
+        setAsideDuplicates = d.object(forKey: "setAsideDuplicates") as? Bool ?? true
         skippedFolders = d.stringArray(forKey: "skippedFolders") ?? []
         skippedFolderNames = d.string(forKey: "skippedFolderNames") ?? ""
         memoryCount = memory.count
@@ -279,6 +295,7 @@ final class SorterModel: ObservableObject {
         guard !isWorking else { return }
         scope = node.id == tree?.id ? nil : node.url
         rebuildPlan()
+        refreshDates()
     }
 
     func reveal(_ url: URL? = nil) {
@@ -342,8 +359,111 @@ final class SorterModel: ObservableObject {
                     self.message = "This folder has more than \(Scanner.fileLimit) files, so only the first \(Scanner.fileLimit) were indexed. Choose a smaller folder for best results."
                 }
                 self.rebuildPlan()
+                self.findDuplicates()
+                self.refreshDates()
             }
         }
+    }
+
+    // MARK: Duplicates and clutter
+
+    func findDuplicates() {
+        duplicatesTask?.cancel()
+        let all = files, cache = hashCache
+        isFindingDuplicates = true
+        duplicatesTask = Task {
+            let report = await Task.detached(priority: .utility) { DuplicateFinder.find(all, cache: cache) }.value
+            guard !Task.isCancelled else { return }
+            duplicates = report
+            isFindingDuplicates = false
+            rebuildPlan()
+            if demoArgs.contains("--demo-folder") {
+                FileHandle.standardError.write("demo: duplicates \(report.identical.count) identical groups, \(report.versions.count) version groups, \(report.clutter.count) clutter\n".data(using: .utf8)!)
+            }
+        }
+    }
+
+    /// Duplicates and clutter among the files being sorted right now.
+    var duplicatesInScope: DuplicateReport { duplicates.limited(to: Set(filesInScope().map(\.id))) }
+
+    /// Moves files into a "Duplicates" folder inside the folder being sorted (Undo puts them back).
+    func setAside(_ ids: [String]) {
+        guard let s = scopeURL, !isWorking else { return }
+        let moves = ids.compactMap { file($0) }.map {
+            PlannedMove(fileID: $0.id, source: $0.url, destinationFolder: "Duplicates", info: nil, labelSource: nil,
+                        confidence: nil, included: true, currentFolder: "")
+        }
+        guard !moves.isEmpty else { return }
+        let removeEmpty = removeEmptyFolders, sources = combineSources
+        isWorking = true
+        Task.detached {
+            let result = FileSorter.apply(moves, in: s, removeEmptyFolders: removeEmpty, sourceRoots: sources)
+            await MainActor.run {
+                self.lastMoves = result.moves
+                self.justSorted = result.moves.count
+                self.isWorking = false
+                if !result.failures.isEmpty { self.message = Self.summary("Moved", result) }
+                self.rescan()
+            }
+        }
+    }
+
+    /// Moves files to the Trash (you can put them back from the Trash in Finder).
+    func moveToTrash(_ ids: [String]) {
+        var done = 0, failed: [String] = []
+        for f in ids.compactMap({ file($0) }) {
+            do { try FileManager.default.trashItem(at: f.url, resultingItemURL: nil); done += 1 }
+            catch { failed.append("\(f.name): \(error.localizedDescription)") }
+        }
+        message = "Moved \(done) file\(done == 1 ? "" : "s") to the Trash. To get one back, open the Trash in Finder and choose Put Back."
+            + (failed.isEmpty ? "" : "\n\(failed.count) couldn't be moved:\n" + failed.prefix(5).joined(separator: "\n"))
+        rescan()
+    }
+
+    // MARK: When was each file's work done?
+
+    /// Reads the dates inside already-labelled files here that haven't had them read yet (no AI).
+    func refreshDates() {
+        datesTask?.cancel()
+        let todo = filesInScope().filter { $0.hasCurrentLabel && ($0.meta?.dateVersion ?? 0) < WorkDate.version }
+        guard !todo.isEmpty else { return }
+        let periods = schoolPeriods
+        datesTask = Task {
+            for (n, f) in todo.enumerated() {
+                if Task.isCancelled { return }
+                let when = await Task.detached(priority: .utility) {
+                    DocumentDates.find(url: f.url, fileName: f.name, excerpt: TextExtractor.excerpt(from: f.url, limit: 800, ocr: false),
+                                       created: f.created, modified: f.modified, periods: periods)
+                }.value
+                // Apply to the label as it is now (it may have changed meanwhile).
+                if let current = file(f.id), var meta = current.meta, current.contentKey == f.contentKey {
+                    meta.apply(when)
+                    store(meta, forID: f.id)
+                }
+                if n % 25 == 24 { rebuildPlan() }
+            }
+            rebuildPlan()
+        }
+    }
+
+    /// The date that decides a file's school year.
+    func workDate(_ file: IndexedFile) -> Date { file.meta?.workDate ?? file.schoolDate }
+
+    // MARK: Re-sort from scratch
+
+    /// Forgets the labels in this folder and sorts everything again as if it were new: existing
+    /// folders and earlier learning aren't used, and emptied old folders are tidied away afterwards.
+    func startFresh(keepMine: Bool) {
+        guard !isAnalyzing, !isWorking else { return }
+        for f in filesInScope() where f.meta != nil && f.meta?.pinned != true {
+            if keepMine && f.meta?.source == .user { continue }
+            store(nil, forID: f.id)
+        }
+        freshStart = true
+        ignoreLearningOnce = true
+        excluded = []
+        rebuildPlan()
+        analyze()
     }
 
     // MARK: Planning
@@ -412,9 +532,25 @@ final class SorterModel: ObservableObject {
         var result: [PlannedMove] = []
         let scoped = scopedFiles()
         st.inSkippedFolders = scoped.hidden
+        let inScope = duplicates.limited(to: Set(scoped.files.map(\.id)))
+        let extraCopies = inScope.extraCopies
+        st.duplicates = inScope.groups.reduce(0) { $0 + $1.extras.count }
+        st.clutter = inScope.clutter.count
         for file in scoped.files {
             st.files += 1
             if file.meta?.pinned == true { st.pinned += 1; continue }
+            if setAsideDuplicates && extraCopies.contains(file.id) {
+                // An identical copy of another file: goes to "Duplicates" instead of a subject folder.
+                let parent = file.url.deletingLastPathComponent()
+                let otherSource = combineSource(of: file.url)
+                let current = otherSource.map { $0.lastPathComponent + "/" + FileSorter.relativePath(of: parent, to: $0) }
+                    ?? FileSorter.relativePath(of: parent, to: s)
+                if otherSource == nil && current.lowercased() == "duplicates" { st.inPlace += 1; continue }
+                result.append(PlannedMove(fileID: file.id, source: file.url, destinationFolder: "Duplicates", info: nil,
+                                          labelSource: nil, confidence: nil, included: !excluded.contains(file.id),
+                                          currentFolder: current, fromOtherFolder: otherSource != nil))
+                continue
+            }
             let stale = needsAnalysis(file)
             if !stale { st.labelled += 1 }
             let ext = file.url.pathExtension.lowercased()
@@ -461,7 +597,11 @@ final class SorterModel: ObservableObject {
         guard file.hasCurrentLabel, let meta = file.meta else { return nil }
         var info = meta.info
         if yearMeaning == .schoolPeriods && meta.yearByUser != true {
-            info.year = SchoolYears.name(for: file.schoolDate, in: schoolPeriods)
+            if let written = meta.writtenYear, schoolPeriods.contains(where: { $0.name == written }) {
+                info.year = FileSorter.folderName(written, fallback: "School Year")
+            } else {
+                info.year = SchoolYears.name(for: workDate(file), in: schoolPeriods)
+            }
         }
         return info
     }
@@ -492,7 +632,9 @@ final class SorterModel: ObservableObject {
             let wanted = Set(ids)
             targets = files.filter { wanted.contains($0.id) && $0.meta?.pinned != true }
         } else {
-            targets = filesInScope().filter { needsAnalysis($0) }
+            // Identical extra copies go to "Duplicates" anyway, so they don't need the AI.
+            let skip = setAsideDuplicates ? duplicates.extraCopies : []
+            targets = filesInScope().filter { needsAnalysis($0) && !skip.contains($0.id) }
         }
         guard !targets.isEmpty else { return }
 
@@ -500,7 +642,9 @@ final class SorterModel: ObservableObject {
         toAnalyze = targets.count
         isAnalyzing = true
         let yearMeaning = self.yearMeaning, engine = self.engine, ollamaModel = self.ollamaModel
-        let useLearning = self.useLearning, strictness = self.strictness
+        let useLearning = self.useLearning && !ignoreLearningOnce, strictness = self.strictness
+        ignoreLearningOnce = false
+        let periods = self.schoolPeriods
         let course = self.course
         let choices = course.choices
 
@@ -513,9 +657,11 @@ final class SorterModel: ObservableObject {
             fileLoop: for (n, file) in targets.enumerated() {
                 if Task.isCancelled { break }
                 currentFile = file.name
-                let (excerpt, vector) = await Task.detached(priority: .userInitiated) { () -> (String, [Float]?) in
+                let (excerpt, vector, when) = await Task.detached(priority: .userInitiated) { () -> (String, [Float]?, WorkDate) in
                     let text = TextExtractor.excerpt(from: file.url)
-                    return (text, Embedder.vector(fileName: file.name, excerpt: text))
+                    let when = DocumentDates.find(url: file.url, fileName: file.name, excerpt: text,
+                                                  created: file.created, modified: file.modified, periods: periods)
+                    return (text, Embedder.vector(fileName: file.name, excerpt: text), when)
                 }.value
                 if Task.isCancelled { break }
 
@@ -543,7 +689,7 @@ final class SorterModel: ObservableObject {
                             aiError = error.localizedDescription
                         }
                     }
-                    let hints = vector.map {
+                    let hints = (useLearning ? vector : nil).map {
                         memory.neighbors(of: $0, k: 3).filter {
                             $0.similarity > 0.72 && course.contains(
                                 SubjectInfo(subject: $0.example.subject, unit: $0.example.unit, year: ""))
@@ -581,7 +727,7 @@ final class SorterModel: ObservableObject {
                     }
                     guard let classifier else { waitingForAI += 1; continue fileLoop }
                     // Only near-matches help; measured: different subjects can still score ~0.6.
-                    let hints = vector.map {
+                    let hints = (useLearning ? vector : nil).map {
                         memory.neighbors(of: $0, k: 3).filter {
                             $0.similarity > 0.72 && (course.isEmpty || course.contains(
                                 SubjectInfo(subject: $0.example.subject, unit: $0.example.unit, year: "")))
@@ -612,12 +758,13 @@ final class SorterModel: ObservableObject {
 
                 guard var info = label else { continue }
                 if choices.isEmpty { info = vocab.normalize(info) }
-                info.year = fillYear(info.year, file: file, excerpt: excerpt, meaning: yearMeaning)
+                info.year = fillYear(info.year, file: file, excerpt: excerpt, meaning: yearMeaning, when: when)
                 vocab.learn(info)
                 var meta = FileMeta(subject: info.subject, unit: info.unit, year: info.year, source: source,
                                     confidence: confidence, vector: vector.map(VectorCodec.encode),
                                     contentKey: file.contentKey, pinned: file.meta?.pinned ?? false)
                 meta.pipeline = CoursePipeline.version
+                meta.apply(when)
                 store(meta, forID: file.id)
                 analyzed = n + 1
                 if n % 4 == 3 { rebuildPlan() }
@@ -646,16 +793,18 @@ final class SorterModel: ObservableObject {
         analyzeTask?.cancel()
     }
 
-    private func fillYear(_ year: String, file: IndexedFile, excerpt: String, meaning: YearMeaning) -> String {
+    private func fillYear(_ year: String, file: IndexedFile, excerpt: String, meaning: YearMeaning, when: WorkDate) -> String {
         let cleaned = FileSorter.folderName(year, fallback: "")
         if !cleaned.isEmpty && cleaned != "Unknown Year" { return cleaned }
         if let hint = YearHint.find(in: file.name, meaning: meaning) ?? YearHint.find(in: excerpt, meaning: meaning) {
             return hint
         }
         switch meaning {
-        case .calendar: return String(Calendar.current.component(.year, from: file.modified))
+        case .calendar: return String(Calendar.current.component(.year, from: when.date ?? file.modified))
         case .gradeLevel: return "Unknown Year"
-        case .schoolPeriods: return SchoolYears.name(for: file.schoolDate, in: schoolPeriods)
+        case .schoolPeriods:
+            if let written = when.writtenYear { return FileSorter.folderName(written, fallback: "School Year") }
+            return SchoolYears.name(for: when.date ?? file.schoolDate, in: schoolPeriods)
         }
     }
 
@@ -786,7 +935,9 @@ final class SorterModel: ObservableObject {
             memoryCount = memory.count
         }
 
-        let removeEmpty = removeEmptyFolders
+        // After "Re-sort from scratch", the old folders are always tidied away once emptied.
+        let removeEmpty = removeEmptyFolders || freshStart
+        freshStart = false
         let sources = combineSources
         isWorking = true
         Task.detached {

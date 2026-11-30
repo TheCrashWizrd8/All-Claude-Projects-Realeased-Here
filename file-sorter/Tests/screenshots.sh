@@ -32,6 +32,11 @@ label "$DEMO/Term 4/Gears homework.txt" Engineering "Unit 4 - Mechanical" user
 label "$DEMO/Term 4/Week 2/Poetry notes.txt" English "Unit 1" ai
 label "$DEMO/Downloads stuff/Unit 2 text response.txt" English "Unit 2" ai
 label "$DEMO/Downloads stuff/random receipt.txt" Unknown "" ai
+# Duplicates and clutter
+cp "$DEMO/Macbeth essay draft.txt" "$DEMO/Downloads stuff/Macbeth essay draft (1).txt"
+cp "$DEMO/Persuasive speech.txt" "$DEMO/Term 4/Persuasive speech copy.txt"
+echo "older version" > "$DEMO/Term 4/Poetry notes v1.txt"
+: > "$DEMO/Downloads stuff/~\$Essay.docx"
 
 OUT="$PWD/build/screens"; rm -rf "$OUT"; mkdir -p "$OUT"
 system_profiler SPDisplaysDataType | grep -i resolution > "$OUT/display.txt" || true
@@ -59,6 +64,7 @@ shot 6-course-sheet --demo-folder "$DEMO" --demo-hsc --demo-sheet course
 shot 6b-course-sheet-empty --demo-folder "$DEMO" --demo-sheet course
 shot 7-options-sheet --demo-folder "$DEMO" --demo-sheet options
 shot 8-skipped --demo-folder "$DEMO" --demo-subfolders --demo-skip "Downloads stuff"
+shot 10-duplicates --demo-folder "$DEMO" --demo-subfolders --demo-course --demo-sheet duplicates
 
 # Two windows analysing different folders at the same time.
 DEMO2="$PWD/build/demo/Desktop"

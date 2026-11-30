@@ -7,17 +7,19 @@ import Vision
 /// Pulls a short excerpt of readable text out of a file so the AI can tell what it's about.
 /// Everything runs on-device; nothing leaves the Mac.
 enum TextExtractor {
-    static func excerpt(from url: URL, limit: Int = 2500) -> String {
+    /// `ocr: false` skips reading text from images and scans (much faster).
+    static func excerpt(from url: URL, limit: Int = 2500, ocr: Bool = true) -> String {
         let ext = url.pathExtension.lowercased()
         let type = UTType(filenameExtension: ext)
         var text = ""
 
         if ext == "pdf" {
             text = pdfText(url, limit: limit)
-            if text.trimmingCharacters(in: .whitespacesAndNewlines).count < 40 {
+            if ocr && text.trimmingCharacters(in: .whitespacesAndNewlines).count < 40 {
                 text = ocrFirstPDFPage(url) // scanned PDF with no text layer
             }
         } else if let type, type.conforms(to: .image) {
+            guard ocr else { return "" }
             text = ocrImage(at: url)
         } else if ["rtf", "rtfd", "doc", "docx", "odt", "html", "htm", "webarchive"].contains(ext) {
             text = (try? NSAttributedString(url: url, options: [:], documentAttributes: nil))?.string ?? ""
