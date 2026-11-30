@@ -43,6 +43,8 @@ shot() {
   sleep 2; osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' 2>/dev/null || true
   sleep 6
   screencapture -x "$OUT/$name.png"
+  # Where is the app's main thread right now? (finds hangs)
+  sample "$pid" 2 -file "$OUT/$name.sample.txt" >/dev/null 2>&1 || true
   if ! kill -0 "$pid" 2>/dev/null; then echo "CRASHED or exited" >> "$OUT/$name.log"; fi
   kill "$pid" 2>/dev/null || true
   sleep 2
@@ -54,6 +56,7 @@ shot 3-with-subfolders --demo-folder "$DEMO" --demo-subfolders --demo-course
 shot 4-group-open --demo-folder "$DEMO" --demo-subfolders --demo-course --demo-group English
 shot 5-subfolder --demo-folder "$DEMO" --demo-scope "Term 4" --demo-subfolders --demo-course
 shot 6-course-sheet --demo-folder "$DEMO" --demo-course --demo-sheet course
+shot 6b-course-sheet-empty --demo-folder "$DEMO" --demo-sheet course
 shot 7-options-sheet --demo-folder "$DEMO" --demo-sheet options
 # Any crash reports
 for f in ~/Library/Logs/DiagnosticReports/*MacFileSorter* /Library/Logs/DiagnosticReports/*MacFileSorter*; do

@@ -51,10 +51,13 @@ struct ContentView: View {
             Text(model.message ?? "")
         }
         .onAppear {
-            switch model.demoValue("--demo-sheet") {
-            case "course": sheet = .course
-            case "options": sheet = .options
-            default: break
+            // Demo/screenshot mode: open a sheet shortly after launch, like a person would.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                switch model.demoValue("--demo-sheet") {
+                case "course": sheet = .course
+                case "options": sheet = .options
+                default: break
+                }
             }
         }
         .sheet(item: $sheet) { which in
