@@ -43,6 +43,27 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "File Sorter (latest build)" \
             --notes "First install: download FileSorter.dmg, drag File Sorter into ~/Applications, then run: xattr -dr com.apple.quarantine ~/Applications/\"File Sorter.app\". After that, use the app's Check for Updates (FileSorter.zip and latest.json are used by the updater)."
+      - name: Verify the in-app update installs the new release
+        if: github.ref == 'refs/heads/main'
+        run: |
+          sleep 10
+          BUILD_NUMBER=1 ./build-dmg.sh > /dev/null
+          mkdir -p ~/Applications && rm -rf ~/Applications/"File Sorter.app"
+          cp -R "build/dmg/File Sorter.app" ~/Applications/
+          APP="$HOME/Applications/File Sorter.app"
+          "$APP/Contents/MacOS/MacFileSorter" --self-update-test > update.log 2>&1 &
+          v=""
+          for i in $(seq 1 60); do
+            v=$(defaults read "$APP/Contents/Info" CFBundleVersion 2>/dev/null || true)
+            [ "$v" = "$GITHUB_RUN_NUMBER" ] && break
+            sleep 2
+          done
+          sleep 3
+          cat update.log
+          echo "Installed build after update: $v (expected $GITHUB_RUN_NUMBER)"
+          pgrep -fl "File Sorter.app" || echo "(app not running after relaunch)"
+          pkill -f "File Sorter.app" || true
+          [ "$v" = "$GITHUB_RUN_NUMBER" ]
 
   screenshots:
     if: github.ref != 'refs/heads/main'

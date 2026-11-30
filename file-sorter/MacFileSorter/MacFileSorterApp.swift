@@ -49,6 +49,9 @@ struct SorterWindow: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if ProcessInfo.processInfo.arguments.contains("--self-update-test") {
+            Task { @MainActor in Updater.shared.selfTest() }
+        }
         // Safety net: macOS occasionally starts the app without creating its window.
         // If there's still no window shortly after launch, open one (same as File › New Window).
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { Self.ensureWindow() }

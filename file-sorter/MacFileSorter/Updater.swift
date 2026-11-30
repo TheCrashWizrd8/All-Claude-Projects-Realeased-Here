@@ -69,6 +69,28 @@ final class Updater: ObservableObject {
         }
     }
 
+    /// Used by the automated check on GitHub: update without any clicks, logging each step.
+    func selfTest() {
+        func log(_ s: String) { FileHandle.standardError.write(("updater: " + s + "\n").data(using: .utf8)!) }
+        log("current build \(Self.currentBuild) at \(Bundle.main.bundleURL.path)")
+        check(userInitiated: true)
+        Task {
+            for _ in 0..<60 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                switch state {
+                case .available:
+                    log("found build \(latest?.build ?? -1), installing")
+                    install()
+                    return
+                case .upToDate: log("already up to date"); return
+                case .failed(let e): log("FAILED: \(e)"); return
+                default: continue
+                }
+            }
+            log("FAILED: timed out")
+        }
+    }
+
     func install() {
         guard let latest, let zipURL = URL(string: latest.zip) else { return }
         let appURL = Bundle.main.bundleURL
@@ -89,6 +111,7 @@ final class Updater: ObservableObject {
                 Self.relaunch(appURL)
             } catch {
                 state = .failed(error.localizedDescription)
+                FileHandle.standardError.write("updater: FAILED: \(error.localizedDescription)\n".data(using: .utf8)!)
             }
         }
     }
