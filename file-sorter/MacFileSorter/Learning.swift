@@ -168,6 +168,8 @@ enum YearHint {
     static func find(in text: String, meaning: YearMeaning) -> String? {
         let range = NSRange(text.startIndex..., in: text)
         switch meaning {
+        case .schoolPeriods:
+            return nil
         case .calendar:
             let regex = try? NSRegularExpression(pattern: #"(?<!\d)(19[89]\d|20[0-4]\d)(?!\d)"#)
             guard let m = regex?.firstMatch(in: text, range: range), let r = Range(m.range, in: text) else { return nil }

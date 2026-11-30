@@ -26,7 +26,13 @@ final class SorterModel: ObservableObject {
     @Published var includeSubfolders: Bool { didSet { save(includeSubfolders, "includeSubfolders"); rebuildPlan() } }
     @Published var engine: AIEngine { didSet { save(engine.rawValue, "engine") } }
     @Published var ollamaModel: String { didSet { save(ollamaModel, "ollamaModel") } }
-    @Published var yearMeaning: YearMeaning { didSet { save(yearMeaning.rawValue, "yearMeaning") } }
+    @Published var yearMeaning: YearMeaning { didSet { save(yearMeaning.rawValue, "yearMeaning"); rebuildPlan() } }
+    @Published var schoolPeriods: [SchoolPeriod] {
+        didSet {
+            if let data = try? JSONEncoder().encode(schoolPeriods) { defaults.set(data, forKey: "schoolPeriods") }
+            rebuildPlan()
+        }
+    }
     @Published var useLearning: Bool { didSet { save(useLearning, "useLearning") } }
     @Published var strictness: Double { didSet { save(strictness, "strictness") } }
     @Published var writeLabelsToFiles: Bool { didSet { save(writeLabelsToFiles, "writeLabelsToFiles") } }
@@ -67,9 +73,11 @@ final class SorterModel: ObservableObject {
         includeSubfolders = d.object(forKey: "includeSubfolders") as? Bool ?? false
         engine = AIEngine(rawValue: d.string(forKey: "engine") ?? "") ?? .apple
         ollamaModel = d.string(forKey: "ollamaModel") ?? "llama3.2"
-        yearMeaning = YearMeaning(rawValue: d.string(forKey: "yearMeaning") ?? "") ?? .calendar
+        yearMeaning = YearMeaning(rawValue: d.string(forKey: "yearMeaning") ?? "") ?? .schoolPeriods
+        schoolPeriods = d.data(forKey: "schoolPeriods")
+            .flatMap { try? JSONDecoder().decode([SchoolPeriod].self, from: $0) } ?? SchoolYears.defaultPeriods
         useLearning = d.object(forKey: "useLearning") as? Bool ?? true
-        strictness = d.object(forKey: "strictness") as? Double ?? 0.82
+        strictness = d.object(forKey: "strictness") as? Double ?? 0.88
         writeLabelsToFiles = d.object(forKey: "writeLabelsToFiles") as? Bool ?? true
         leaveUnknownInPlace = d.object(forKey: "leaveUnknownInPlace") as? Bool ?? false
         skipAppsAndInstallers = d.object(forKey: "skipApps") as? Bool ?? true
@@ -190,10 +198,10 @@ final class SorterModel: ObservableObject {
             var info: SubjectInfo?
             let dest: String
             if mode == .subject {
-                guard file.hasCurrentLabel, let meta = file.meta else { st.needsAnalysis += 1; continue }
-                if leaveUnknownInPlace && meta.info.isUnsorted { st.skipped += 1; continue }
-                info = meta.info
-                dest = meta.info.path(template)
+                guard let label = effectiveInfo(file) else { st.needsAnalysis += 1; continue }
+                if leaveUnknownInPlace && label.isUnsorted { st.skipped += 1; continue }
+                info = label
+                dest = label.path(template)
             } else {
                 dest = FileSorter.folder(for: file, mode: mode)
             }
@@ -209,6 +217,25 @@ final class SorterModel: ObservableObject {
             ($0.destinationFolder, $0.fileName.lowercased()) < ($1.destinationFolder, $1.fileName.lowercased())
         }
         stats = st
+    }
+
+    /// The label to sort by. With school years by date, the year comes from the file's date
+    /// (so editing the date ranges re-sorts instantly), unless you typed the year yourself.
+    func effectiveInfo(_ file: IndexedFile) -> SubjectInfo? {
+        guard file.hasCurrentLabel, let meta = file.meta else { return nil }
+        var info = meta.info
+        if yearMeaning == .schoolPeriods && meta.yearByUser != true {
+            info.year = SchoolYears.name(for: file.schoolDate, in: schoolPeriods)
+        }
+        return info
+    }
+
+    func addSchoolPeriod() {
+        let cal = Calendar.current
+        let earliest = schoolPeriods.map(\.start).min() ?? Date()
+        let end = cal.date(byAdding: .day, value: -1, to: earliest) ?? earliest
+        let start = cal.date(byAdding: .year, value: -1, to: cal.date(byAdding: .day, value: 1, to: end) ?? end) ?? end
+        schoolPeriods.append(SchoolPeriod(name: "Previous Year", start: start, end: end))
     }
 
     func setIncluded(_ ids: [String], _ included: Bool) {
@@ -278,7 +305,8 @@ final class SorterModel: ObservableObject {
                         }
                     }
                     guard let classifier else { waitingForAI += 1; continue fileLoop }
-                    let hints = vector.map { memory.neighbors(of: $0, k: 3).filter { $0.similarity > 0.55 } } ?? []
+                    // Only near-matches help; measured: different subjects can still score ~0.6.
+                    let hints = vector.map { memory.neighbors(of: $0, k: 3).filter { $0.similarity > 0.72 } } ?? []
                     let input = ClassifierInput(
                         fileName: file.name, excerpt: excerpt,
                         knownSubjects: vocab.subjects, knownUnits: vocab.units,
@@ -334,6 +362,7 @@ final class SorterModel: ObservableObject {
         switch meaning {
         case .calendar: return String(Calendar.current.component(.year, from: file.modified))
         case .gradeLevel: return "Unknown Year"
+        case .schoolPeriods: return SchoolYears.name(for: file.schoolDate, in: schoolPeriods)
         }
     }
 
@@ -369,7 +398,7 @@ final class SorterModel: ObservableObject {
                 if !file.hasCurrentLabel { meta.subject = ""; meta.unit = ""; meta.year = "" }
                 if let newSubject { meta.subject = newSubject }
                 if let newUnit { meta.unit = newUnit }
-                if let newYear { meta.year = newYear }
+                if let newYear { meta.year = newYear; meta.yearByUser = true }
                 meta.source = .user
                 meta.confidence = nil
                 meta.contentKey = file.contentKey

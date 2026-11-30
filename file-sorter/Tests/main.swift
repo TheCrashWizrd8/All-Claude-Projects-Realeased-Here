@@ -90,29 +90,39 @@ check(r2.moves.first?.to.lastPathComponent == "Report (2).txt", "name clash rena
 print("Learning from past sorts")
 let memory = LearnedMemory()
 memory.forget()
-let bioTexts = ["Mitosis and meiosis are types of cell division in living organisms.",
-                "DNA carries genetic information; genes are inherited from parents.",
-                "Enzymes are proteins that speed up chemical reactions in cells."]
-for (i, t) in bioTexts.enumerated() {
-    if let v = Embedder.vector(fileName: "bio\(i).txt", excerpt: t) {
-        memory.add(vector: VectorCodec.encode(v), info: SubjectInfo(subject: "Biology", unit: "Cells", year: "2025"), fileName: "bio\(i).txt")
+let remembered: [(String, String, SubjectInfo)] = [
+    ("Genetics_Quiz_1.pdf", "Unit 3 Genetics Quiz. Q1 What is a gene? Q2 Explain dominant and recessive alleles. Q3 Draw a Punnett square for two heterozygous parents.",
+     SubjectInfo(subject: "Biology", unit: "Unit 3 - Genetics", year: "")),
+    ("algebra homework.pdf", "Solve the quadratic equations by factorising. 1) x^2 - 5x + 6 = 0  2) x^2 + 2x - 8 = 0. Show your working and check both roots.",
+     SubjectInfo(subject: "Mathematics", unit: "Algebra", year: "")),
+    ("WW2 essay.docx", "To what extent was the Treaty of Versailles responsible for the outbreak of the Second World War in 1939? Hitler's foreign policy and appeasement.",
+     SubjectInfo(subject: "History", unit: "World War II", year: "")),
+]
+for (name, text, info) in remembered {
+    if let v = Embedder.vector(fileName: name, excerpt: text) {
+        memory.add(vector: VectorCodec.encode(v), info: info, fileName: name)
     }
 }
-for (i, t) in ["Expand the brackets and simplify the algebraic expression.",
-               "Use the quadratic formula to solve the equation for x."].enumerated() {
-    if let v = Embedder.vector(fileName: "maths\(i).txt", excerpt: t) {
-        memory.add(vector: VectorCodec.encode(v), info: SubjectInfo(subject: "Mathematics", unit: "Algebra", year: "2025"), fileName: "maths\(i).txt")
-    }
+check(memory.count == 3, "examples remembered")
+let threshold = 0.88 // the app's default strictness
+if let q = Embedder.vector(fileName: "Genetics_Quiz_2.pdf", excerpt: "Unit 3 Genetics Quiz 2. Q1 Define genotype and phenotype. Q2 What is a homozygous allele? Q3 Complete the Punnett square for a cross.") {
+    let guess = memory.guess(for: q, threshold: threshold, yearMeaning: .calendar)
+    print(String(format: "    next quiz in the series → %@ (confidence %.2f)", guess?.info.unit ?? "no instant match", guess?.confidence ?? 0))
+    check(guess?.info.unit == "Unit 3 - Genetics", "next quiz in a series is filed instantly with no AI call")
 }
-check(memory.count == 5, "examples remembered")
-if let q = Embedder.vector(fileName: "cell division worksheet.txt", excerpt: "Describe the stages of mitosis in animal cells and how chromosomes divide.") {
-    let near = memory.neighbors(of: q, k: 1).first
-    print(String(format: "    closest: %@ (%.3f)", near?.example.subject ?? "-", near?.similarity ?? 0))
-    check(near?.example.subject == "Biology", "nearest remembered file has the right subject")
-    let guess = memory.guess(for: q, threshold: 0.5, yearMeaning: .calendar)
-    check(guess?.info.subject == "Biology", "learned guess picks Biology at a loose threshold")
+if let q = Embedder.vector(fileName: "geometry sheet.pdf", excerpt: "Find the area of each triangle and circle. Use Pythagoras' theorem to calculate the missing side of the right-angled triangle.") {
+    check(memory.guess(for: q, threshold: threshold, yearMeaning: .calendar) == nil,
+          "a merely related file is NOT auto-filed (goes to the AI instead)")
 }
 memory.forget()
+
+print("School years by date")
+let periods = [SchoolPeriod(name: "Year 12", start: SchoolYears.date(2026, 10, 5), end: SchoolYears.date(2027, 12, 24)),
+               SchoolPeriod(name: "Year 11", start: SchoolYears.date(2025, 10, 6), end: SchoolYears.date(2026, 10, 4))]
+check(SchoolYears.name(for: SchoolYears.date(2026, 11, 30), in: periods) == "Year 12", "this term is in the current school year")
+check(SchoolYears.name(for: SchoolYears.date(2027, 12, 24), in: periods) == "Year 12", "end date is included")
+check(SchoolYears.name(for: SchoolYears.date(2026, 3, 1), in: periods) == "Year 11", "earlier date goes to the previous school year")
+check(SchoolYears.name(for: SchoolYears.date(2024, 5, 1), in: periods) == "2024", "outside every range → calendar year")
 
 print("Years and names")
 check(YearHint.find(in: "Bio_Quiz_2024.pdf", meaning: .calendar) == "2024", "calendar year from file name")

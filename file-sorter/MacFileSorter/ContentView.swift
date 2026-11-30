@@ -160,10 +160,40 @@ private struct OptionsView: View {
                     }
                 }
 
+                if model.yearMeaning == .schoolPeriods {
+                    Section {
+                        ForEach($model.schoolPeriods) { $period in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    TextField("Name", text: $period.name, prompt: Text("e.g. Year 12"))
+                                    Button(role: .destructive) {
+                                        let id = period.id
+                                        model.schoolPeriods.removeAll { $0.id == id }
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(model.schoolPeriods.count <= 1)
+                                }
+                                HStack {
+                                    DatePicker("From", selection: $period.start, displayedComponents: .date)
+                                    DatePicker("To", selection: $period.end, displayedComponents: .date)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        Button("Add Earlier School Year") { model.addSchoolPeriod() }
+                    } header: {
+                        Text("School years")
+                    } footer: {
+                        Text("Each file goes into the school year its date falls in (the earlier of when it was created or last changed). Files outside every range use their calendar year. Changing these re-sorts instantly, with no re-analysis.")
+                    }
+                }
+
                 Section {
                     Toggle("Learn from files I've sorted and corrected", isOn: $model.useLearning)
                     if model.useLearning {
-                        Slider(value: $model.strictness, in: 0.70...0.95) {
+                        Slider(value: $model.strictness, in: 0.80...0.97) {
                             Text("Match strictness")
                         } minimumValueLabel: {
                             Text("Loose").font(.caption)
@@ -177,7 +207,7 @@ private struct OptionsView: View {
                 } header: {
                     Text("Learning")
                 } footer: {
-                    Text("Every analysed file gets a vector: 512 numbers describing what it's about, made on this Mac. When a new file's vector closely matches files you've already sorted, it's filed the same way instantly, with no AI call. Otherwise the closest matches are shown to the AI as examples. Stricter = fewer instant matches but fewer mistakes.")
+                    Text("Every analysed file gets a vector: 512 numbers describing what it's about, made on this Mac. When a new file is a near-copy of one you've already sorted (another quiz or worksheet in the same series, a new version of a document), it's filed the same way instantly, with no AI call. Close matches are also shown to the AI as examples. Looser = more instant matches, but more mistakes.")
                 }
 
                 Section {
@@ -262,12 +292,12 @@ private struct EditFileSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
-                    let info = file?.meta?.info
-                    let changed = subject != (info?.subject ?? "") || unit != (info?.unit ?? "") || year != (info?.year ?? "")
+                    let info = file.flatMap { model.effectiveInfo($0) } ?? file?.meta?.info
+                    // Only send fields you actually changed.
                     model.edit([fileID],
-                               subject: changed ? subject : nil,
-                               unit: changed ? unit : nil,
-                               year: changed ? year : nil,
+                               subject: subject != (info?.subject ?? "") ? subject : nil,
+                               unit: unit != (info?.unit ?? "") ? unit : nil,
+                               year: year != (info?.year ?? "") ? year : nil,
                                pinned: pinned)
                     dismiss()
                 }
@@ -277,11 +307,12 @@ private struct EditFileSheet: View {
         .padding(20)
         .frame(width: 460)
         .onAppear {
-            let meta = model.file(fileID)?.meta
-            subject = meta?.subject ?? ""
-            unit = meta?.unit ?? ""
-            year = meta?.year ?? ""
-            pinned = meta?.pinned ?? false
+            let file = model.file(fileID)
+            let info = file.flatMap { model.effectiveInfo($0) } ?? file?.meta?.info
+            subject = info?.subject ?? ""
+            unit = info?.unit ?? ""
+            year = info?.year ?? ""
+            pinned = file?.meta?.pinned ?? false
         }
     }
 }

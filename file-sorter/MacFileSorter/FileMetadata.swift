@@ -30,6 +30,8 @@ struct FileMeta: Codable, Hashable {
     var contentKey: String
     /// Pinned files are never moved.
     var pinned: Bool
+    /// True if you typed the year yourself (then school-year dates don't override it).
+    var yearByUser: Bool?
     var labeledAt: Date
 
     init(subject: String, unit: String, year: String, source: LabelSource, confidence: Double?,

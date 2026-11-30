@@ -5,11 +5,14 @@ struct IndexedFile: Identifiable, Hashable {
     let url: URL
     let size: Int
     let modified: Date
+    let created: Date
     var meta: FileMeta?
 
     var id: String { url.path }
     var name: String { url.lastPathComponent }
     var contentKey: String { FileMeta.contentKey(size: size, modified: modified) }
+    /// The date used for school years: the earlier of created / last changed.
+    var schoolDate: Date { min(created, modified) }
 
     /// True if the stored label still applies (labels you set are always kept;
     /// AI labels are redone if the file's contents changed).
@@ -50,24 +53,41 @@ enum Scanner {
     static let fileLimit = 50_000
 
     static func scan(_ root: URL) -> ScanResult {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey]
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .fileSizeKey,
+                                      .contentModificationDateKey, .creationDateKey]
+        // macOS can report the same folder as e.g. /var/… or /private/var/…; always rebuild
+        // paths on top of `root` exactly as given so subfolder lookups match.
+        let rootPath = root.path
+        let resolvedPath = root.resolvingSymlinksInPath().path
+        func normalize(_ url: URL, isDirectory: Bool) -> URL {
+            for base in [rootPath, resolvedPath] where url.path.hasPrefix(base + "/") {
+                return root.appendingPathComponent(String(url.path.dropFirst(base.count + 1)), isDirectory: isDirectory)
+            }
+            let r = url.resolvingSymlinksInPath().path
+            if r.hasPrefix(resolvedPath + "/") {
+                return root.appendingPathComponent(String(r.dropFirst(resolvedPath.count + 1)), isDirectory: isDirectory)
+            }
+            return url
+        }
         var files: [IndexedFile] = []
         var dirs: [URL] = []
         var truncated = false
 
         if let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
                                                        options: [.skipsHiddenFiles, .skipsPackageDescendants]) {
-            for case let url as URL in walker {
-                let values = try? url.resourceValues(forKeys: Set(keys))
+            for case let found as URL in walker {
+                let values = try? found.resourceValues(forKeys: Set(keys))
                 if values?.isDirectory == true && values?.isPackage != true {
-                    dirs.append(url)
+                    dirs.append(normalize(found, isDirectory: true))
                     continue
                 }
+                let url = normalize(found, isDirectory: false)
                 if url.pathExtension.lowercased() == "icloud" { continue } // not-downloaded iCloud stubs
                 if files.count >= fileLimit { truncated = true; break }
                 files.append(IndexedFile(url: url,
                                          size: values?.fileSize ?? 0,
                                          modified: values?.contentModificationDate ?? .distantPast,
+                                         created: values?.creationDate ?? values?.contentModificationDate ?? .distantPast,
                                          meta: MetaStore.read(url)))
             }
         }

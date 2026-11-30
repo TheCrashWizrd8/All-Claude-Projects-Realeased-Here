@@ -12,6 +12,7 @@ enum AIEngine: String, CaseIterable, Identifiable {
 enum YearMeaning: String, CaseIterable, Identifiable {
     case calendar = "Calendar year"
     case gradeLevel = "School year / grade"
+    case schoolPeriods = "My school years (by date)"
     var id: String { rawValue }
 }
 
@@ -48,6 +49,8 @@ enum Prompt {
             year write it like 2024-2025. Only use a year that is clearly stated in the name or text; \
             otherwise write Unknown.
             """
+        case .schoolPeriods:
+            yearRule = "year: always write Unknown. The app works out the school year from the file's date."
         case .gradeLevel:
             yearRule = """
             year: the school year or grade level, written like "Year 10" or "Grade 7". Only use \
