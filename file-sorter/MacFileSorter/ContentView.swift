@@ -50,6 +50,13 @@ struct ContentView: View {
         } message: {
             Text(model.message ?? "")
         }
+        .onAppear {
+            switch model.demoValue("--demo-sheet") {
+            case "course": sheet = .course
+            case "options": sheet = .options
+            default: break
+            }
+        }
         .sheet(item: $sheet) { which in
             Group {
                 switch which {

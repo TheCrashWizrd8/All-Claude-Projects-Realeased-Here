@@ -1,0 +1,53 @@
+#!/bin/bash
+# Builds an unsandboxed debug copy, fills a demo folder with labelled files,
+# and screenshots each screen so the UI can be checked without a person.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ -d MacFileSorter.xcodeproj ] || xcodegen
+xcodebuild -project MacFileSorter.xcodeproj -target MacFileSorter -configuration Debug \
+  SYMROOT="$PWD/build/shots" CODE_SIGN_IDENTITY="-" CODE_SIGN_ENTITLEMENTS="" -quiet build
+APP="$PWD/build/shots/Debug/MacFileSorter.app"
+
+DEMO="$PWD/build/demo/School"
+rm -rf "$PWD/build/demo"; mkdir -p "$DEMO/Term 4/Week 2" "$DEMO/Downloads stuff"
+label() { # file subject unit source
+  local f="$1" key; key="$(stat -f%z "$f")-$(stat -f%m "$f")"
+  xattr -w 'com.filesorter.label#S' "{\"version\":1,\"subject\":\"$2\",\"unit\":\"$3\",\"year\":\"\",\"source\":\"$4\",\"confidence\":0.93,\"contentKey\":\"$key\",\"pinned\":false,\"labeledAt\":0}" "$f"
+}
+mk() { echo "$2" > "$DEMO/$1"; }
+mk "Macbeth essay draft.txt" "How does Shakespeare present ambition in Macbeth?"
+mk "Persuasive speech.txt" "Should school start later? Persuasive techniques."
+mk "Term 4/Logic gates report.txt" "Binary numbers and AND OR NOT gates."
+mk "Term 4/Week 2/Binary worksheet.txt" "Convert 1011 to decimal."
+mk "Term 4/Gears homework.txt" "Calculate gear ratios."
+mk "Term 4/Week 2/Poetry notes.txt" "Imagery and metaphor."
+mk "Downloads stuff/random receipt.txt" "Receipt total 12.50"
+mk "Downloads stuff/Unit 2 text response.txt" "The novel explores identity."
+mk "unlabelled quiz.txt" "Quiz with no label yet"
+label "$DEMO/Macbeth essay draft.txt" English "Unit 1" ai
+label "$DEMO/Persuasive speech.txt" English "Unit 2" similar
+label "$DEMO/Term 4/Logic gates report.txt" Engineering "Unit 3 - Digital Systems" ai
+label "$DEMO/Term 4/Week 2/Binary worksheet.txt" Engineering "Unit 3 - Digital Systems" similar
+label "$DEMO/Term 4/Gears homework.txt" Engineering "Unit 4 - Mechanical" user
+label "$DEMO/Term 4/Week 2/Poetry notes.txt" English "Unit 1" ai
+label "$DEMO/Downloads stuff/Unit 2 text response.txt" English "Unit 2" ai
+label "$DEMO/Downloads stuff/random receipt.txt" Unknown "" ai
+
+OUT="$PWD/build/screens"; rm -rf "$OUT"; mkdir -p "$OUT"
+system_profiler SPDisplaysDataType | grep -i resolution > "$OUT/display.txt" || true
+shot() {
+  local name="$1"; shift
+  open -n "$APP" --args "$@"
+  sleep 7
+  screencapture -x "$OUT/$name.png"
+  pkill -f "MacFileSorter.app/Contents/MacOS/MacFileSorter" || true
+  sleep 2
+}
+shot 1-welcome
+shot 2-top-level --demo-folder "$DEMO" --demo-course
+shot 3-with-subfolders --demo-folder "$DEMO" --demo-subfolders --demo-course
+shot 4-group-open --demo-folder "$DEMO" --demo-subfolders --demo-course --demo-group English
+shot 5-subfolder --demo-folder "$DEMO" --demo-scope "Term 4" --demo-subfolders --demo-course
+shot 6-course-sheet --demo-folder "$DEMO" --demo-course --demo-sheet course
+shot 7-options-sheet --demo-folder "$DEMO" --demo-sheet options
+ls -la "$OUT"

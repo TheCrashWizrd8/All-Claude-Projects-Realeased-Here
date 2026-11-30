@@ -41,3 +41,26 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "File Sorter (latest build)" \
             --notes "Download FileSorter.dmg below, open it and drag File Sorter into ~/Applications. Then run: xattr -dr com.apple.quarantine ~/Applications/\"File Sorter.app\""
+
+  screenshots:
+    if: github.ref != 'refs/heads/main'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Take screenshots
+        working-directory: file-sorter
+        run: ./Tests/screenshots.sh
+      - name: Push screenshots to the file-sorter-screens branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd file-sorter/build/screens
+          git init -q -b shots
+          git add .
+          git -c user.name=ci -c user.email=ci@example.com commit -q -m "UI screenshots for ${GITHUB_SHA}"
+          git push -f -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" shots:file-sorter-screens

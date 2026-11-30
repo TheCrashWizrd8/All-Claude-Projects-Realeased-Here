@@ -125,6 +125,11 @@ private struct ScopeScreen: View {
             bottomBar
         }
         .onChange(of: model.scopeURL) { _ in openGroup = nil }
+        .onChange(of: groups.count) { _ in
+            if openGroup == nil, let demo = model.demoValue("--demo-group"), groups.contains(where: { $0.name == demo }) {
+                openGroup = demo
+            }
+        }
         .onChange(of: groups.map(\.name)) { names in
             if let open = openGroup, !names.contains(open) { openGroup = nil }
         }

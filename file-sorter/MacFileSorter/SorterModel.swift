@@ -94,7 +94,35 @@ final class SorterModel: ObservableObject {
         ignoredExtensions = d.string(forKey: "ignoredExtensions") ?? ""
         removeEmptyFolders = d.object(forKey: "removeEmptyFolders") as? Bool ?? true
         memoryCount = memory.count
-        restoreFolder()
+        if !startDemoIfRequested() { restoreFolder() }
+    }
+
+    // MARK: Demo mode (only used by the automated screenshot check: --demo-folder <path>)
+
+    private var pendingScopePath: String?
+    let demoArgs = ProcessInfo.processInfo.arguments
+
+    func demoValue(_ flag: String) -> String? {
+        guard let i = demoArgs.firstIndex(of: flag), i + 1 < demoArgs.count else { return nil }
+        return demoArgs[i + 1]
+    }
+
+    private func startDemoIfRequested() -> Bool {
+        guard let path = demoValue("--demo-folder") else { return false }
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        includeSubfolders = demoArgs.contains("--demo-subfolders")
+        if demoArgs.contains("--demo-course") {
+            subjects = [
+                CourseSubject(name: "English", units: (1...4).map { CourseUnit(name: "Unit \($0)") }),
+                CourseSubject(name: "Engineering", units: [
+                    CourseUnit(name: "Unit 3 - Digital Systems", topics: "binary, logic gates, circuits"),
+                    CourseUnit(name: "Unit 4 - Mechanical", topics: "gears, forces")]),
+            ]
+        }
+        if let scope = demoValue("--demo-scope") { pendingScopePath = url.appendingPathComponent(scope).path }
+        root = url
+        rescan()
+        return true
     }
 
     private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
@@ -168,6 +196,10 @@ final class SorterModel: ObservableObject {
                 self.tree = result.tree
                 self.isScanning = false
                 if let s = self.scope, result.tree.find(s.path) == nil { self.scope = nil }
+                if let p = self.pendingScopePath, let node = result.tree.find(p) {
+                    self.scope = node.url
+                    self.pendingScopePath = nil
+                }
                 if result.truncated {
                     self.message = "This folder has more than \(Scanner.fileLimit) files, so only the first \(Scanner.fileLimit) were indexed. Choose a smaller folder for best results."
                 }
