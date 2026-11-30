@@ -8,6 +8,8 @@ struct MacFileSorterApp: App {
     init() {
         // Always open a fresh main window instead of restoring old window state.
         UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
+        // Bring over settings and learned files from older (sandboxed) versions.
+        SandboxMigration.run()
     }
 
     var body: some Scene {
@@ -17,6 +19,11 @@ struct MacFileSorterApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1080, height: 720)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Updater.shared.check(userInitiated: true) }
+            }
+        }
     }
 }
 
@@ -29,7 +36,15 @@ struct SorterWindow: View {
             .environmentObject(model)
             .frame(minWidth: 900, minHeight: 600)
             .navigationTitle(model.root?.lastPathComponent ?? "File Sorter")
+            .sheet(isPresented: Binding(get: { updater.showSheet && updater.ownerID == model.id },
+                                        set: { if !$0 { updater.showSheet = false } })) { UpdateSheet() }
+            .onAppear {
+                updater.register(model.id)
+                if model.isPrimary { updater.check(userInitiated: false, from: model.id) }
+            }
+            .onDisappear { updater.unregister(model.id) }
     }
+    @ObservedObject private var updater = Updater.shared
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

@@ -79,6 +79,7 @@ final class SorterModel: ObservableObject {
 
     /// The first window remembers its folder between launches; extra windows start fresh.
     let isPrimary: Bool
+    let id = UUID()
     private static var primaryClaimed = false
     static func claimPrimary() -> Bool {
         defer { primaryClaimed = true }
@@ -177,10 +178,8 @@ final class SorterModel: ObservableObject {
     func choose(_ url: URL) {
         cancelAnalysis()
         root?.stopAccessingSecurityScopedResource()
-        guard url.startAccessingSecurityScopedResource() else {
-            message = "Couldn't get access to that folder."
-            return
-        }
+        // Needed for folders picked in older sandboxed versions; harmless otherwise.
+        _ = url.startAccessingSecurityScopedResource()
         root = url
         scope = nil
         files = []
@@ -205,7 +204,7 @@ final class SorterModel: ObservableObject {
         for url in urls {
             if let root, Self.overlaps(url, root) { refused.append(url.lastPathComponent); continue }
             if combineSources.contains(where: { Self.overlaps($0, url) }) { refused.append(url.lastPathComponent); continue }
-            guard url.startAccessingSecurityScopedResource() else { refused.append(url.lastPathComponent); continue }
+            _ = url.startAccessingSecurityScopedResource()
             combineSources.append(url)
         }
         if !refused.isEmpty {
@@ -248,9 +247,8 @@ final class SorterModel: ObservableObject {
         let saved = defaults.array(forKey: combineKey) as? [Data] ?? []
         for data in saved {
             var stale = false
-            if let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
-                                  relativeTo: nil, bookmarkDataIsStale: &stale),
-               url.startAccessingSecurityScopedResource() {
+            if let url = Self.resolve(data, stale: &stale) {
+                _ = url.startAccessingSecurityScopedResource()
                 combineSources.append(url)
             }
         }
@@ -267,6 +265,13 @@ final class SorterModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([target])
     }
 
+    /// Reads a saved folder reference (works for ones saved by older sandboxed versions too).
+    static func resolve(_ data: Data, stale: inout Bool) -> URL? {
+        if let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
+                              relativeTo: nil, bookmarkDataIsStale: &stale) { return url }
+        return try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+    }
+
     private func saveBookmark(for url: URL) {
         guard isPrimary else { return }
         if let data = try? url.bookmarkData(options: .withSecurityScope,
@@ -278,9 +283,8 @@ final class SorterModel: ObservableObject {
     private func restoreFolder() {
         guard let data = defaults.data(forKey: bookmarkKey) else { return }
         var stale = false
-        guard let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
-                                 relativeTo: nil, bookmarkDataIsStale: &stale),
-              url.startAccessingSecurityScopedResource() else { return }
+        guard let url = Self.resolve(data, stale: &stale) else { return }
+        _ = url.startAccessingSecurityScopedResource()
         root = url
         if stale { saveBookmark(for: url) }
         rescan()

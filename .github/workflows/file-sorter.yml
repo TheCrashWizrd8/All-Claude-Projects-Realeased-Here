@@ -26,6 +26,8 @@ jobs:
       - name: Run logic tests
         run: ./Tests/run-tests.sh
       - name: Build app and DMG
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
         run: ./build-dmg.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -37,10 +39,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete file-sorter-latest --yes --cleanup-tag || true
-          gh release create file-sorter-latest FileSorter.dmg \
+          gh release create file-sorter-latest FileSorter.dmg FileSorter.zip latest.json \
             --target "$GITHUB_SHA" \
             --title "File Sorter (latest build)" \
-            --notes "Download FileSorter.dmg below, open it and drag File Sorter into ~/Applications. Then run: xattr -dr com.apple.quarantine ~/Applications/\"File Sorter.app\""
+            --notes "First install: download FileSorter.dmg, drag File Sorter into ~/Applications, then run: xattr -dr com.apple.quarantine ~/Applications/\"File Sorter.app\". After that, use the app's Check for Updates (FileSorter.zip and latest.json are used by the updater)."
 
   screenshots:
     if: github.ref != 'refs/heads/main'

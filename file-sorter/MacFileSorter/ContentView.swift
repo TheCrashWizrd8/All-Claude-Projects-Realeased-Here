@@ -80,6 +80,7 @@ struct ContentView: View {
 private struct Sidebar: View {
     @EnvironmentObject private var model: SorterModel
     @Environment(\.openWindow) private var openWindow
+    @ObservedObject private var updater = Updater.shared
     @Binding var showPicker: Bool
     @Binding var sheet: ActiveSheet?
     @State private var pickCombine = false
@@ -149,6 +150,14 @@ private struct Sidebar: View {
                 .buttonStyle(.plain)
                 .disabled(model.isAnalyzing || model.isWorking)
 
+                if updater.updateAvailable {
+                    Button { updater.check(userInitiated: true, from: model.id) } label: {
+                        Label("Update to \(updater.latest?.version ?? "new version")", systemImage: "arrow.down.circle.fill")
+                            .foregroundStyle(.tint)
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Button { openWindow(id: "sorter") } label: {
                     Label("New Window", systemImage: "macwindow.badge.plus")
                 }
@@ -166,8 +175,14 @@ private struct Sidebar: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(",", modifiers: .command)
 
-                Text("\(model.memoryCount) files learned from")
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text("\(model.memoryCount) files learned from")
+                    Spacer()
+                    Button("v\(Updater.currentVersion)") { updater.check(userInitiated: true, from: model.id) }
+                        .buttonStyle(.plain)
+                        .help("Check for Updates…")
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 14)
