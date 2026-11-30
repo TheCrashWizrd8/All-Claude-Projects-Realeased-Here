@@ -82,7 +82,9 @@ enum DocumentDates {
         guard !text.isEmpty, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) else { return nil }
         let yearInMatch = try? NSRegularExpression(pattern: #"(?<!\d)(\d{4}|\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2})(?!\d)"#)
         for m in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            guard let d = m.date, plausible(d), let r = Range(m.range, in: text) else { continue }
+            // Written dates can be in the future (a due date on a handout), up to about a year.
+            guard let d = m.date, plausible(d, now: Date().addingTimeInterval(86_400 * 400)),
+                  let r = Range(m.range, in: text) else { continue }
             // Only dates that actually say the year (the detector guesses missing years).
             let s = String(text[r])
             if yearInMatch?.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return d }
