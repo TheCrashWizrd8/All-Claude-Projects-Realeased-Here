@@ -139,12 +139,18 @@ final class Updater: ObservableObject {
         _ = try fm.replaceItemAt(appURL, withItemAt: staged)
     }
 
+    /// Quits, then reopens the (new) app once this copy has fully exited.
     nonisolated private static func relaunch(_ appURL: URL) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", appURL.path]
+        p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"",
+                       appURL.path, String(ProcessInfo.processInfo.processIdentifier)]
         try? p.run()
-        DispatchQueue.main.async { NSApp.terminate(nil) }
+        DispatchQueue.main.async {
+            NSApp.terminate(nil)
+            // If something (like an open sheet) stops a normal quit, exit anyway.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { exit(0) }
+        }
     }
 
     nonisolated private static func run(_ tool: String, _ args: [String]) throws {

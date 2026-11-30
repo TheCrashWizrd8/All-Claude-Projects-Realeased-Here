@@ -58,12 +58,16 @@ jobs:
             [ "$v" = "$GITHUB_RUN_NUMBER" ] && break
             sleep 2
           done
-          sleep 3
+          sleep 8
           cat update.log
           echo "Installed build after update: $v (expected $GITHUB_RUN_NUMBER)"
-          pgrep -fl "File Sorter.app" || echo "(app not running after relaunch)"
+          running="$(pgrep -fl "File Sorter.app" || true)"
+          echo "Running now: ${running:-nothing}"
           pkill -f "File Sorter.app" || true
           [ "$v" = "$GITHUB_RUN_NUMBER" ]
+          # The old copy (started with --self-update-test) must have quit and the new one restarted.
+          echo "$running" | grep -q "MacFileSorter" || { echo "New version did not restart"; exit 1; }
+          if echo "$running" | grep -q -- "--self-update-test"; then echo "Old version did not quit"; exit 1; fi
 
   screenshots:
     if: github.ref != 'refs/heads/main'
