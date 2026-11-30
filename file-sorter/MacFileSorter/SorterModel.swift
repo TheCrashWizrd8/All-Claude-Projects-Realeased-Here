@@ -370,6 +370,8 @@ final class SorterModel: ObservableObject {
         guard file.meta?.pinned != true else { return false }
         guard file.hasCurrentLabel, let meta = file.meta else { return true }
         if meta.source != .user && !course.isEmpty && !course.contains(meta.info) { return true }
+        // Labels from an older, less accurate method are redone (your own labels never are).
+        if (meta.source == .ai || meta.source == .topics) && !course.isEmpty && (meta.pipeline ?? 1) < CoursePipeline.version { return true }
         return false
     }
 
@@ -504,7 +506,43 @@ final class SorterModel: ObservableObject {
                     confidence = guess.confidence
                 }
 
-                // 2. Otherwise ask the local language model, showing it similar files as examples.
+                // 2. With subjects & units set up: topic words first, then two small AI questions.
+                if label == nil && !choices.isEmpty {
+                    if classifier == nil && aiError == nil {
+                        do {
+                            let c = try Classifiers.make(engine, ollamaModel: ollamaModel)
+                            try await c.checkAvailability()
+                            classifier = c
+                        } catch {
+                            aiError = error.localizedDescription
+                        }
+                    }
+                    let hints = vector.map {
+                        memory.neighbors(of: $0, k: 3).filter {
+                            $0.similarity > 0.72 && course.contains(
+                                SubjectInfo(subject: $0.example.subject, unit: $0.example.unit, year: ""))
+                        }
+                    } ?? []
+                    do {
+                        if let result = try await CoursePipeline.classify(
+                            fileName: file.name, excerpt: excerpt, course: course,
+                            similar: hints.map { "\($0.example.fileName) → \($0.example.subject) › \($0.example.unit)" },
+                            yearMeaning: yearMeaning, classifier: classifier) {
+                            label = result.info
+                            source = result.source
+                            confidence = result.confidence
+                        } else {
+                            waitingForAI += 1
+                            continue fileLoop
+                        }
+                    } catch {
+                        if Task.isCancelled { break fileLoop }
+                        failures += 1
+                        label = SubjectInfo(subject: "Unsorted", unit: "", year: "")
+                    }
+                }
+
+                // 3. No subjects set up: the AI names the subject and unit itself.
                 if label == nil {
                     if classifier == nil && aiError == nil {
                         do {
@@ -550,9 +588,10 @@ final class SorterModel: ObservableObject {
                 if choices.isEmpty { info = vocab.normalize(info) }
                 info.year = fillYear(info.year, file: file, excerpt: excerpt, meaning: yearMeaning)
                 vocab.learn(info)
-                let meta = FileMeta(subject: info.subject, unit: info.unit, year: info.year, source: source,
+                var meta = FileMeta(subject: info.subject, unit: info.unit, year: info.year, source: source,
                                     confidence: confidence, vector: vector.map(VectorCodec.encode),
                                     contentKey: file.contentKey, pinned: file.meta?.pinned ?? false)
+                meta.pipeline = CoursePipeline.version
                 store(meta, forID: file.id)
                 analyzed = n + 1
                 if n % 4 == 3 { rebuildPlan() }

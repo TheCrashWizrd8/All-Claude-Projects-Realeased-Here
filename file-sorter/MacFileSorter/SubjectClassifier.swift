@@ -24,6 +24,8 @@ struct ClassifierInput {
     /// Files you've already sorted that look similar, e.g. "quiz2.pdf → Biology › Genetics".
     let similar: [String]
     let yearMeaning: YearMeaning
+    /// Topic words found in the file, e.g. "Mathematics: derivative ×2, integral".
+    var evidence: String = ""
 }
 
 struct ClassifierError: LocalizedError {
@@ -82,8 +84,11 @@ enum Prompt {
     static func choiceInstructions(_ year: YearMeaning) -> String {
         """
         You file a student's school files. You get a file's name, an excerpt of its contents and a \
-        numbered list of the student's subjects and units. Pick the ONE option whose topics best match \
-        what the content is about. Judge by subject matter, not by the type of document: an essay or \
+        numbered list of options (the student's subjects, or the modules of one subject). Pick the ONE \
+        option whose topics best match what the content is about. A worksheet of calculus, algebra, \
+        statistics or financial maths is Mathematics even if it mentions physical quantities; it is \
+        Engineering only if it is about engineering structures, materials, vehicles, aircraft or \
+        telecommunications. Judge by subject matter, not by the type of document: an essay or \
         report about binary, logic gates or circuits belongs with the engineering/technology subject, \
         not English; English is for literature, language, writing about texts and persuasion. \
         Use the topics listed for each unit. Pick "\(Course.notSchoolwork)" only if the file is clearly \
@@ -96,6 +101,9 @@ enum Prompt {
         var lines = ["Options:"]
         lines += descriptions.enumerated().map { "\($0.offset + 1). \($0.element)" }
         lines.append("File name: \(input.fileName)")
+        if !input.evidence.isEmpty {
+            lines.append("Topic words found in this file (strong evidence; prefer the option they point to unless the content clearly says otherwise): \(input.evidence)")
+        }
         if !input.similar.isEmpty {
             lines.append("Similar files the student already filed:\n" + input.similar.map { "- " + $0 }.joined(separator: "\n"))
         }

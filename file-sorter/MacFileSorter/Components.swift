@@ -131,6 +131,7 @@ struct SourceBadge: View {
         case .ai: return .purple
         case .similar: return .teal
         case .user: return .green
+        case .topics: return .blue
         }
     }
 
@@ -139,6 +140,7 @@ struct SourceBadge: View {
         case .ai: return "Chosen by the AI model"
         case .similar: return "Matched to similar files you've sorted before (no AI call needed)"
         case .user: return "Set by you"
+        case .topics: return "Matched by the topics you listed for this module (no AI needed)"
         }
     }
 }

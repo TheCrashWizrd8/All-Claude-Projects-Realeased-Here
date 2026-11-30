@@ -6,12 +6,14 @@ enum LabelSource: String, Codable {
     case ai        // the language model decided
     case similar   // copied from very similar files you'd already sorted
     case user      // you set it
+    case topics    // matched by the topic words you listed for a module (no AI needed)
 
     var badge: String {
         switch self {
         case .ai: return "AI"
         case .similar: return "Learned"
         case .user: return "You"
+        case .topics: return "Topics"
         }
     }
 }
@@ -32,6 +34,8 @@ struct FileMeta: Codable, Hashable {
     var pinned: Bool
     /// True if you typed the year yourself (then school-year dates don't override it).
     var yearByUser: Bool?
+    /// Which version of the sorting method made this label (older AI labels get redone).
+    var pipeline: Int?
     var labeledAt: Date
 
     init(subject: String, unit: String, year: String, source: LabelSource, confidence: Double?,
