@@ -130,6 +130,13 @@ final class SorterModel: ObservableObject {
         if let scope = demoValue("--demo-scope") { pendingScopePath = url.appendingPathComponent(scope).path }
         root = url
         rescan()
+        // Log window state for the automated screenshot check.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            let info = NSApp.windows.map {
+                "\($0.className) frame=\(NSStringFromRect($0.frame)) visible=\($0.isVisible) onScreen=\($0.isOnActiveSpace) min=\($0.isMiniaturized) level=\($0.level.rawValue) screen=\($0.screen.map { NSStringFromRect($0.frame) } ?? "none")"
+            }
+            FileHandle.standardError.write(("windows: \(NSApp.windows.count) active=\(NSApp.isActive) hidden=\(NSApp.isHidden)\n" + info.joined(separator: "\n") + "\n").data(using: .utf8)!)
+        }
         return true
     }
 

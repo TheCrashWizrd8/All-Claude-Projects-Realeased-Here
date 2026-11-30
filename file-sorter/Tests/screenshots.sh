@@ -48,7 +48,7 @@ shot() {
   if ! kill -0 "$pid" 2>/dev/null; then echo "CRASHED or exited" >> "$OUT/$name.log"; fi
   kill "$pid" 2>/dev/null || true
   sleep 2
-  [ -s "$OUT/$name.log" ] || rm -f "$OUT/$name.log"
+  defaults read com.example.MacFileSorter 2>/dev/null | grep -iE "frame|window" | head -5 >> "$OUT/$name.log" || true
 }
 shot 1-welcome
 shot 2-top-level --demo-folder "$DEMO" --demo-course
