@@ -7,6 +7,9 @@ on:
       - ".github/workflows/file-sorter.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -26,3 +29,13 @@ jobs:
         with:
           name: FileSorter-dmg
           path: file-sorter/FileSorter.dmg
+      - name: Publish as a release (direct download link)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete file-sorter-latest --yes --cleanup-tag || true
+          gh release create file-sorter-latest FileSorter.dmg \
+            --target "$GITHUB_SHA" \
+            --title "File Sorter (latest build)" \
+            --notes "Download FileSorter.dmg below, open it and drag File Sorter into ~/Applications. Then run: xattr -dr com.apple.quarantine ~/Applications/\"File Sorter.app\""
