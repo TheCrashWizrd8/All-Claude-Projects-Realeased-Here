@@ -6,6 +6,7 @@ enum ActiveSheet: Identifiable {
     case editGroup(name: String, ids: [String])
     case options
     case pinned
+    case course
 
     var id: String {
         switch self {
@@ -13,6 +14,7 @@ enum ActiveSheet: Identifiable {
         case .editGroup(let name, _): return "group:" + name
         case .options: return "options"
         case .pinned: return "pinned"
+        case .course: return "course"
         }
     }
 }
@@ -55,6 +57,7 @@ struct ContentView: View {
                 case .editGroup(let name, let ids): EditGroupSheet(name: name, ids: ids)
                 case .options: OptionsView()
                 case .pinned: PinnedSheet()
+                case .course: CourseSetupSheet()
                 }
             }
             .environmentObject(model)
@@ -107,6 +110,11 @@ private struct Sidebar: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(model.isAnalyzing || model.isWorking)
+
+                Button { sheet = .course } label: {
+                    Label("Subjects & Units…", systemImage: "books.vertical")
+                }
+                .buttonStyle(.plain)
 
                 Button { sheet = .options } label: {
                     Label("Options…", systemImage: "slider.horizontal.3")

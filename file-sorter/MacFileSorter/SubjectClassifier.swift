@@ -34,7 +34,11 @@ struct ClassifierError: LocalizedError {
 protocol SubjectClassifier: Sendable {
     /// Throws a readable error if the model can't be used right now.
     func checkAvailability() async throws
+    /// Free-form: the model names the subject and unit itself.
     func classify(_ input: ClassifierInput) async throws -> SubjectInfo
+    /// Fixed list: the model must pick one of `options` (your subjects & units).
+    /// Returns the picked option and the year.
+    func choose(_ input: ClassifierInput, options: [String], descriptions: [String]) async throws -> (choice: String, year: String)
 }
 
 // MARK: - Prompt (shared by both engines)
@@ -63,13 +67,51 @@ enum Prompt {
         subject: the broad school subject, e.g. Mathematics, Biology, Chemistry, Physics, English, \
         History, Geography, Computer Science, Economics, Art, Music, French, Spanish. Write Unknown \
         if the file is not schoolwork or you can't tell.
-        unit: the unit, chapter or topic within that subject, 1-5 words, e.g. "Quadratic Equations", \
-        "Cell Biology", "World War II". If a unit number is given, include it like "Unit 3 - Genetics". \
-        Write Unknown if you can't tell.
+        unit: the BROAD unit of the course this belongs to, 1-5 words. A course has only about 4 units \
+        a year, so use a wide unit name (e.g. "Algebra", "Cell Biology", "World War II"), never the \
+        topic of a single lesson or text. If a unit number is given, include it like "Unit 3 - Genetics". \
+        Strongly prefer an existing unit from the list. Write Unknown if you can't tell.
         \(yearRule)
+        Decide the subject from WHAT THE CONTENT IS ABOUT, not the kind of document: a report or \
+        essay about binary numbers, logic gates or circuits is Engineering or Computer Science, not English.
         Use Title Case and short names that work as folder names. If an existing subject or unit \
         from the lists fits, reuse that exact name instead of inventing a new spelling.
         """
+    }
+
+    static func choiceInstructions(_ year: YearMeaning) -> String {
+        """
+        You file a student's school files. You get a file's name, an excerpt of its contents and a \
+        numbered list of the student's subjects and units. Pick the ONE option whose topics best match \
+        what the content is about. Judge by subject matter, not by the type of document: an essay or \
+        report about binary, logic gates or circuits belongs with the engineering/technology subject, \
+        not English; English is for literature, language, writing about texts and persuasion. \
+        Use the topics listed for each unit. Pick "\(Course.notSchoolwork)" only if the file is clearly \
+        not schoolwork or there is no information at all.
+        Also give: \(yearRule(year))
+        """
+    }
+
+    static func choiceRequest(_ input: ClassifierInput, descriptions: [String]) -> String {
+        var lines = ["Options:"]
+        lines += descriptions.enumerated().map { "\($0.offset + 1). \($0.element)" }
+        lines.append("File name: \(input.fileName)")
+        if !input.similar.isEmpty {
+            lines.append("Similar files the student already filed:\n" + input.similar.map { "- " + $0 }.joined(separator: "\n"))
+        }
+        lines.append("Contents excerpt:\n\"\"\"\n\(input.excerpt.isEmpty ? "(no readable text)" : input.excerpt)\n\"\"\"")
+        return lines.joined(separator: "\n")
+    }
+
+    static func yearRule(_ year: YearMeaning) -> String {
+        switch year {
+        case .calendar:
+            return "year: the 4-digit calendar year the work is from, only if clearly stated; otherwise Unknown."
+        case .schoolPeriods:
+            return "year: always write Unknown."
+        case .gradeLevel:
+            return "year: the school year or grade level like \"Year 10\", only if clearly stated; otherwise Unknown."
+        }
     }
 
     static func request(_ input: ClassifierInput) -> String {
@@ -128,6 +170,25 @@ struct AppleClassifier: SubjectClassifier {
         let r = response.content
         return SubjectInfo(subject: r.subject, unit: r.unit, year: r.year)
     }
+
+    func choose(_ input: ClassifierInput, options: [String], descriptions: [String]) async throws -> (choice: String, year: String) {
+        // A schema built at runtime so the model can only answer with one of your options.
+        let choiceSchema = DynamicGenerationSchema(name: "Choice", description: "One option from the list",
+                                                   anyOf: options + [Course.notSchoolwork])
+        let root = DynamicGenerationSchema(name: "Filing", properties: [
+            DynamicGenerationSchema.Property(name: "choice", description: "The option that fits best", schema: choiceSchema),
+            DynamicGenerationSchema.Property(name: "year", description: "Year as instructed, or Unknown",
+                                             schema: DynamicGenerationSchema(type: String.self)),
+        ])
+        let schema = try GenerationSchema(root: root, dependencies: [])
+        let session = LanguageModelSession(instructions: Prompt.choiceInstructions(input.yearMeaning))
+        let response = try await session.respond(to: Prompt.choiceRequest(input, descriptions: descriptions),
+                                                 schema: schema,
+                                                 options: GenerationOptions(temperature: 0))
+        let choice = try response.content.value(String.self, forProperty: "choice")
+        let year = (try? response.content.value(String.self, forProperty: "year")) ?? ""
+        return (choice, year)
+    }
 }
 #endif
 
@@ -171,6 +232,36 @@ struct OllamaClassifier: SubjectClassifier {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         request.timeoutInterval = 180
 
+        return try JSONDecoder().decode(SubjectInfo.self, from: try await send(request))
+    }
+
+    func choose(_ input: ClassifierInput, options: [String], descriptions: [String]) async throws -> (choice: String, year: String) {
+        let schema: [String: Any] = [
+            "type": "object",
+            "properties": ["choice": ["type": "string", "enum": options + [Course.notSchoolwork]],
+                           "year": ["type": "string"]],
+            "required": ["choice", "year"],
+        ]
+        let body: [String: Any] = [
+            "model": model,
+            "system": Prompt.choiceInstructions(input.yearMeaning),
+            "prompt": Prompt.choiceRequest(input, descriptions: descriptions),
+            "format": schema,
+            "stream": false,
+            "options": ["temperature": 0],
+        ]
+        var request = URLRequest(url: base.appendingPathComponent("api/generate"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 180
+        struct Answer: Decodable { let choice: String; let year: String? }
+        let answer = try JSONDecoder().decode(Answer.self, from: try await send(request))
+        return (answer.choice, answer.year ?? "")
+    }
+
+    /// Sends a request and returns the model's JSON answer.
+    private func send(_ request: URLRequest) async throws -> Data {
         let (data, _) = try await URLSession.shared.data(for: request)
         struct Reply: Decodable { let response: String?; let error: String? }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
@@ -178,7 +269,7 @@ struct OllamaClassifier: SubjectClassifier {
         guard let json = reply.response?.data(using: .utf8) else {
             throw ClassifierError(message: "Ollama returned an empty answer.")
         }
-        return try JSONDecoder().decode(SubjectInfo.self, from: json)
+        return json
     }
 }
 

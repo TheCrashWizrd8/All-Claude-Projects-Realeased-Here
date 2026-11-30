@@ -27,6 +27,14 @@ final class SorterModel: ObservableObject {
     @Published var engine: AIEngine { didSet { save(engine.rawValue, "engine") } }
     @Published var ollamaModel: String { didSet { save(ollamaModel, "ollamaModel") } }
     @Published var yearMeaning: YearMeaning { didSet { save(yearMeaning.rawValue, "yearMeaning"); rebuildPlan() } }
+    /// Your subjects & units. When set, the AI must choose from these.
+    @Published var subjects: [CourseSubject] {
+        didSet {
+            if let data = try? JSONEncoder().encode(subjects) { defaults.set(data, forKey: "subjects") }
+            rebuildPlan()
+        }
+    }
+    var course: Course { Course(subjects: subjects) }
     @Published var schoolPeriods: [SchoolPeriod] {
         didSet {
             if let data = try? JSONEncoder().encode(schoolPeriods) { defaults.set(data, forKey: "schoolPeriods") }
@@ -74,6 +82,8 @@ final class SorterModel: ObservableObject {
         engine = AIEngine(rawValue: d.string(forKey: "engine") ?? "") ?? .apple
         ollamaModel = d.string(forKey: "ollamaModel") ?? "llama3.2"
         yearMeaning = YearMeaning(rawValue: d.string(forKey: "yearMeaning") ?? "") ?? .schoolPeriods
+        subjects = d.data(forKey: "subjects")
+            .flatMap { try? JSONDecoder().decode([CourseSubject].self, from: $0) } ?? []
         schoolPeriods = d.data(forKey: "schoolPeriods")
             .flatMap { try? JSONDecoder().decode([SchoolPeriod].self, from: $0) } ?? SchoolYears.defaultPeriods
         useLearning = d.object(forKey: "useLearning") as? Bool ?? true
@@ -179,6 +189,15 @@ final class SorterModel: ObservableObject {
 
     func pinnedInScope() -> [IndexedFile] { filesInScope().filter { $0.meta?.pinned == true } }
 
+    /// A file needs (re-)analysis if it has no current label, or if an AI-made label
+    /// doesn't fit the subjects & units you've set up. Your own labels are always kept.
+    func needsAnalysis(_ file: IndexedFile) -> Bool {
+        guard file.meta?.pinned != true else { return false }
+        guard file.hasCurrentLabel, let meta = file.meta else { return true }
+        if meta.source != .user && !course.isEmpty && !course.contains(meta.info) { return true }
+        return false
+    }
+
     func rebuildPlan() {
         guard let s = scopeURL else { plan = []; stats = ScopeStats(); return }
         let ignored = Set(ignoredExtensions.lowercased()
@@ -190,15 +209,16 @@ final class SorterModel: ObservableObject {
         var result: [PlannedMove] = []
         for file in filesInScope() {
             st.files += 1
-            if file.hasCurrentLabel { st.labelled += 1 }
             if file.meta?.pinned == true { st.pinned += 1; continue }
+            let stale = needsAnalysis(file)
+            if !stale { st.labelled += 1 }
             let ext = file.url.pathExtension.lowercased()
             if ignored.contains(ext) || (skipAppsAndInstallers && appTypes.contains(ext)) { st.skipped += 1; continue }
 
             var info: SubjectInfo?
             let dest: String
             if mode == .subject {
-                guard let label = effectiveInfo(file) else { st.needsAnalysis += 1; continue }
+                guard !stale, let label = effectiveInfo(file) else { st.needsAnalysis += 1; continue }
                 if leaveUnknownInPlace && label.isUnsorted { st.skipped += 1; continue }
                 info = label
                 dest = label.path(template)
@@ -256,7 +276,7 @@ final class SorterModel: ObservableObject {
             let wanted = Set(ids)
             targets = files.filter { wanted.contains($0.id) && $0.meta?.pinned != true }
         } else {
-            targets = filesInScope().filter { !$0.hasCurrentLabel && $0.meta?.pinned != true }
+            targets = filesInScope().filter { needsAnalysis($0) }
         }
         guard !targets.isEmpty else { return }
 
@@ -265,6 +285,8 @@ final class SorterModel: ObservableObject {
         isAnalyzing = true
         let yearMeaning = self.yearMeaning, engine = self.engine, ollamaModel = self.ollamaModel
         let useLearning = self.useLearning, strictness = self.strictness
+        let course = self.course
+        let choices = course.choices
 
         analyzeTask = Task {
             var vocab = Vocabulary(labels: memory.labels + files.compactMap { $0.hasCurrentLabel ? $0.meta?.info : nil })
@@ -287,7 +309,8 @@ final class SorterModel: ObservableObject {
 
                 // 1. Instant: reuse the label of very similar files you've already sorted.
                 if useLearning, let vector,
-                   let guess = memory.guess(for: vector, threshold: strictness, yearMeaning: yearMeaning) {
+                   let guess = memory.guess(for: vector, threshold: strictness, yearMeaning: yearMeaning),
+                   course.isEmpty || course.contains(guess.info) {
                     label = guess.info
                     source = .similar
                     confidence = guess.confidence
@@ -306,14 +329,28 @@ final class SorterModel: ObservableObject {
                     }
                     guard let classifier else { waitingForAI += 1; continue fileLoop }
                     // Only near-matches help; measured: different subjects can still score ~0.6.
-                    let hints = vector.map { memory.neighbors(of: $0, k: 3).filter { $0.similarity > 0.72 } } ?? []
+                    let hints = vector.map {
+                        memory.neighbors(of: $0, k: 3).filter {
+                            $0.similarity > 0.72 && (course.isEmpty || course.contains(
+                                SubjectInfo(subject: $0.example.subject, unit: $0.example.unit, year: "")))
+                        }
+                    } ?? []
                     let input = ClassifierInput(
                         fileName: file.name, excerpt: excerpt,
                         knownSubjects: vocab.subjects, knownUnits: vocab.units,
                         similar: hints.map { "\($0.example.fileName) → \($0.example.subject) › \($0.example.unit)" },
                         yearMeaning: yearMeaning)
                     do {
-                        label = try await classifier.classify(input)
+                        if choices.isEmpty {
+                            label = try await classifier.classify(input)
+                        } else {
+                            // Must pick one of your subjects & units.
+                            let answer = try await classifier.choose(input, options: choices.map(\.label),
+                                                                     descriptions: choices.map(\.description))
+                            var info = course.info(forChoice: answer.choice)
+                            info.year = answer.year
+                            label = info
+                        }
                     } catch {
                         if Task.isCancelled { break fileLoop }
                         failures += 1
@@ -322,7 +359,7 @@ final class SorterModel: ObservableObject {
                 }
 
                 guard var info = label else { continue }
-                info = vocab.normalize(info)
+                if choices.isEmpty { info = vocab.normalize(info) }
                 info.year = fillYear(info.year, file: file, excerpt: excerpt, meaning: yearMeaning)
                 vocab.learn(info)
                 let meta = FileMeta(subject: info.subject, unit: info.unit, year: info.year, source: source,
@@ -445,6 +482,18 @@ final class SorterModel: ObservableObject {
 
     func reanalyzeScope() {
         analyze(only: filesInScope().filter { $0.meta?.source != .user }.map(\.id))
+    }
+
+    /// Fills subjects & units from folders that already exist (e.g. English/Unit 1 …).
+    func importCourseFromFolders() {
+        guard let node = scopeURL.flatMap({ tree?.find($0.path) }) ?? tree else { return }
+        let found = Course.fromFolders(node)
+        guard !found.isEmpty else {
+            message = "No Subject/Unit folders found in “\(node.name)”. Add your subjects by hand instead."
+            return
+        }
+        let existing = Set(subjects.map { $0.name.lowercased() })
+        subjects += found.filter { !existing.contains($0.name.lowercased()) }
     }
 
     func forgetLearning() {

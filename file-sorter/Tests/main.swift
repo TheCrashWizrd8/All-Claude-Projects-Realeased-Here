@@ -134,5 +134,23 @@ check(vocab.normalize(SubjectInfo(subject: "Maths", unit: "ALGEBRA", year: "")).
 check(SubjectInfo(subject: "Biology", unit: "", year: "2025").path(.yearSubjectUnit) == "2025/Biology/General", "folder template order")
 check(Embedder.humanize("Bio_unit3-CellQuiz.pdf") == "Bio unit 3 Cell Quiz", "file name split into words")
 
+print("Subjects & units")
+let course = Course(subjects: [
+    CourseSubject(name: "English", units: [CourseUnit(name: "Unit 1"), CourseUnit(name: "Unit 2")]),
+    CourseSubject(name: "Engineering", units: [CourseUnit(name: "Unit 3 - Digital Systems", topics: "binary, logic gates")]),
+])
+check(course.choices.count == 5, "choices include each unit plus a General per subject (got \(course.choices.count))")
+check(course.choices.contains { $0.description.contains("binary, logic gates") }, "unit topics are passed to the AI")
+check(course.info(forChoice: "Engineering › Unit 3 - Digital Systems").subject == "Engineering", "AI's choice maps back to subject")
+check(course.info(forChoice: "engineering > unit 3 - digital systems").unit == "Unit 3 - Digital Systems", "small spelling differences tolerated")
+check(course.info(forChoice: Course.notSchoolwork).isUnsorted, "'not schoolwork' goes to Unsorted")
+check(course.contains(SubjectInfo(subject: "english", unit: "unit 1", year: "")), "existing label fits the course")
+check(!course.contains(SubjectInfo(subject: "English", unit: "Poetry Analysis Of Keats", year: "")), "invented unit doesn't fit, so it gets redone")
+let folderTree = FolderNode(url: URL(fileURLWithPath: "/x"), children: [
+    FolderNode(url: URL(fileURLWithPath: "/x/English"), children: [
+        FolderNode(url: URL(fileURLWithPath: "/x/English/Unit 1"), children: [], fileCount: 1),
+        FolderNode(url: URL(fileURLWithPath: "/x/English/2025"), children: [], fileCount: 1)], fileCount: 2)], fileCount: 2)
+check(Course.fromFolders(folderTree).first?.units.map(\.name) == ["Unit 1"], "import reads Subject/Unit folders (ignoring year folders)")
+
 print(failures == 0 ? "\nAll tests passed" : "\n\(failures) test(s) failed")
 exit(failures == 0 ? 0 : 1)
