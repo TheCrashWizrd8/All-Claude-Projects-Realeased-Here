@@ -4,6 +4,13 @@ import SwiftUI
 struct MacFileSorterApp: App {
     @StateObject private var model = SorterModel()
 
+    init() {
+        // Always open a fresh main window. Restoring old window state could bring the
+        // app back with no window if it was closed while a sheet (e.g. Options) was open.
+        UserDefaults.standard.register(defaults: ["NSQuitAlwaysKeepsWindows": false])
+        UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -12,5 +19,6 @@ struct MacFileSorterApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1080, height: 720)
+        .handlesExternalEvents(matching: ["*"])
     }
 }
