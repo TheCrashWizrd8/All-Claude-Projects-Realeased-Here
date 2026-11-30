@@ -232,16 +232,25 @@ private struct OptionsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("AI model") {
+                Section {
                     Picker("Engine", selection: $model.engine) {
                         ForEach(AIEngine.allCases) { Text($0.rawValue).tag($0) }
                     }
                     if model.engine == .ollama {
-                        TextField("Ollama model", text: $model.ollamaModel, prompt: Text("llama3.2"))
+                        TextField("Ollama model", text: $model.ollamaModel, prompt: Text(SorterModel.recommendedOllamaModel))
+                        if model.ollamaModel != SorterModel.recommendedOllamaModel {
+                            Button("Use \(SorterModel.recommendedOllamaModel) (best for your \(SorterModel.memoryGB) GB Mac)") {
+                                model.ollamaModel = SorterModel.recommendedOllamaModel
+                            }
+                        }
                     }
                     Picker("“Year” means", selection: $model.yearMeaning) {
                         ForEach(YearMeaning.allCases) { Text($0.rawValue).tag($0) }
                     }
+                } header: {
+                    Text("AI model")
+                } footer: {
+                    Text("Most files are now sorted by the topic words in Subjects & Units, with no AI needed. The AI only decides the unclear ones. Apple Intelligence is built in but small. For better results, install Ollama (ollama.com, drag it into Applications; no admin needed), run “ollama pull \(SorterModel.recommendedOllamaModel)” in Terminal, then choose Ollama here.")
                 }
 
                 if model.yearMeaning == .schoolPeriods {

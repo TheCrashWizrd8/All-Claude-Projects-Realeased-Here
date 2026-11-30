@@ -101,15 +101,18 @@ final class SorterModel: ObservableObject {
         template = FolderTemplate(rawValue: d.string(forKey: "template") ?? "") ?? .subjectUnitYear
         includeSubfolders = d.object(forKey: "includeSubfolders") as? Bool ?? false
         engine = AIEngine(rawValue: d.string(forKey: "engine") ?? "") ?? .apple
-        ollamaModel = d.string(forKey: "ollamaModel") ?? "llama3.2"
+        ollamaModel = d.string(forKey: "ollamaModel") ?? Self.recommendedOllamaModel
         yearMeaning = YearMeaning(rawValue: d.string(forKey: "yearMeaning") ?? "") ?? .schoolPeriods
         // First launch: start with your HSC subjects and modules (editable in Subjects & Units).
-        subjects = d.data(forKey: "subjects")
+        var loaded = d.data(forKey: "subjects")
             .flatMap { try? JSONDecoder().decode([CourseSubject].self, from: $0) } ?? HSC.mySubjects
         if d.integer(forKey: "hscTopicsVersion") < HSC.topicsVersion {
-            subjects = HSC.mergeImprovedTopics(into: subjects)
+            // Add improved built-in topic words to your saved subjects (nothing of yours is removed).
+            loaded = HSC.mergeImprovedTopics(into: loaded)
+            if let data = try? JSONEncoder().encode(loaded) { d.set(data, forKey: "subjects") }
             d.set(HSC.topicsVersion, forKey: "hscTopicsVersion")
         }
+        subjects = loaded
         schoolPeriods = d.data(forKey: "schoolPeriods")
             .flatMap { try? JSONDecoder().decode([SchoolPeriod].self, from: $0) } ?? SchoolYears.defaultPeriods
         useLearning = d.object(forKey: "useLearning") as? Bool ?? true
@@ -167,6 +170,12 @@ final class SorterModel: ObservableObject {
     }
 
     private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
+
+    /// Bigger local models are much better at telling subjects apart; pick the biggest that fits in memory.
+    static var memoryGB: Int { Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824) }
+    static var recommendedOllamaModel: String {
+        memoryGB >= 24 ? "qwen2.5:14b" : memoryGB >= 12 ? "qwen2.5:7b" : "qwen2.5:3b"
+    }
 
     var scopeURL: URL? { scope ?? root }
     var scopeName: String { scopeURL?.lastPathComponent ?? "" }
