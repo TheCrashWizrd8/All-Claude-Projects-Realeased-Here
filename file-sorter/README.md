@@ -15,6 +15,15 @@ After dragging it into `~/Applications`, run:
    Badges show where each label came from: **AI**, **Learned** (matched a file you'd already sorted), or **You**.
 5. **Sort**, then **Undo** if you want. Nothing is ever deleted or overwritten.
 
+## Subjects & units (recommended)
+Open **Subjects & Units…** in the sidebar and list your subjects, each with its units. For example:
+- English: Unit 1–4
+- Engineering: Unit 3 - Digital Systems, with topics "binary, logic gates, circuits"
+
+The AI then **has to choose from your list**, so it can't invent dozens of units. The topics you write are what help it tell subjects apart.
+Use **Import from Folders** to read an existing Subject/Unit folder structure.
+Any AI label that doesn't fit your list is analysed again. Labels you set yourself are always kept.
+
 ## The label on each file
 Each file gets a small extended attribute called `com.filesorter.label`, about 1 KB. It holds:
 - the subject, unit and year
