@@ -1,0 +1,28 @@
+name: Build File Sorter DMG
+
+on:
+  push:
+    paths:
+      - "file-sorter/**"
+      - ".github/workflows/file-sorter.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: file-sorter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build app and DMG
+        run: ./build-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FileSorter-dmg
+          path: file-sorter/FileSorter.dmg

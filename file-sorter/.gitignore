@@ -1,0 +1,5 @@
+build/
+*.xcodeproj/
+*.dmg
+*.zip
+.DS_Store
