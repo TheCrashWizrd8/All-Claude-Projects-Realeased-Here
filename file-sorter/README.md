@@ -1,43 +1,53 @@
 # File Sorter for macOS
 
-Sorts the loose files in a folder you choose into subfolders. The main mode uses a **local AI model** that reads each file and files it as:
+Sorts files into folders such as **Subject › Unit › Year** using a local AI model. Nothing is uploaded, and no admin password is needed.
 
-    Subject / Unit / Year
-    e.g. Biology/Unit 3 - Genetics/2025/worksheet.pdf
+**[Download FileSorter.dmg](https://github.com/TheCrashWizrd8/All-Claude-Projects-Realeased-Here/releases/download/file-sorter-latest/FileSorter.dmg)**
+After dragging it into `~/Applications`, run:
+`xattr -dr com.apple.quarantine ~/Applications/"File Sorter.app"`
 
-Other modes sort by Type, Month or Extension, without using AI.
+## How it works
+1. **Choose a big folder once.** It's indexed in seconds. File names and saved labels are read, but the AI isn't used yet.
+2. **Pick any folder or subfolder in the sidebar.** Analyse and sort just that part. Turn on *Include subfolders* to cover everything below it.
+3. **Analyze.** Each file gets text extraction (PDF, Word, PowerPoint, images via OCR), a vector, and a subject / unit / year label.
+   Labels are saved on the file as soon as each one is done. Stopping, switching folders or quitting never loses work, and nothing is analysed twice.
+4. **Review.** Results appear as cards. Open one to check or uncheck files, edit a file, use *Edit All* to rename or merge a group, or pin files so they never move.
+   Badges show where each label came from: **AI**, **Learned** (matched a file you'd already sorted), or **You**.
+5. **Sort**, then **Undo** if you want. Nothing is ever deleted or overwritten.
 
-## How subject sorting works
-1. Choose a folder and click **Analyze**. For each file, the app pulls out a short excerpt of its contents:
-   - PDFs: text from the first few pages. Scanned PDFs are run through text recognition (OCR).
-   - Images: text recognition, so photos of worksheets and notes work.
-   - Word, RTF, HTML and text files: their text.
-   - PowerPoint (.pptx): text from the first three slides.
-   - Anything else: just the file name.
-2. The excerpt and the file name go to a model running on your Mac, which answers with the subject, unit and year.
-   Nothing is uploaded anywhere.
-3. Names are kept consistent. "Maths", "math" and "Mathematics" all become one folder, and existing folders from earlier sorts are reused.
-4. Check the preview. Click **Edit** on any file to fix the AI's guess, then click **Sort**. **Undo** puts everything back.
+## The label on each file
+Each file gets a small extended attribute called `com.filesorter.label`, about 1 KB. It holds:
+- the subject, unit and year
+- where the label came from
+- whether the file is pinned
+- a **512-number vector** made by Apple's on-device sentence-embedding model
+It moves with the file. To see it in Terminal: `xattr -p 'com.filesorter.label#S' somefile.pdf`
 
-**"Year" setting:**
-- *Calendar year* (e.g. 2025): uses the year the file mentions. If it doesn't mention one, the file's last-modified year is used.
-- *School year / grade* (e.g. Year 10): uses the year level the file mentions. If it doesn't mention one, the file goes in "Unknown Year".
+## Learning
+Everything you sort or correct is remembered as a (vector → label) pair.
+When a new file is a **near-copy** of one you've sorted, it's filed the same way instantly, without the AI. Examples: the next quiz in a series, another worksheet from the same template, a new version of a document.
+Measured: two quizzes in the same series score about 0.95. Unrelated subjects can still score about 0.6, so only near-copies are trusted.
+Other close matches are shown to the AI as examples, which keeps its naming consistent. You can adjust the strictness, or clear what's been learned, in Options.
 
-## AI engines (both local, neither needs admin)
-- **Apple Intelligence** (default): needs macOS 26+ on Apple Silicon, with Apple Intelligence turned on in
-  System Settings → Apple Intelligence & Siri. There's nothing to download. Building the app needs Xcode 26+.
-- **Ollama**: for Macs without Apple Intelligence. Download it from ollama.com and drag it into Applications
-  (or ~/Applications). Skip the prompt to install the command-line tool if it asks for a password. Then download a model:
-      ~/Applications/Ollama.app/Contents/Resources/ollama pull llama3.2
-  (If the command-line tool is installed, `ollama pull llama3.2` works too.) Then choose Ollama in the app and enter the model name.
+## Years
+In Options, "Year" can mean:
+- **My school years (by date)** (default): name each school year and give it start and end dates, e.g. *Year 12: 5 Oct 2026 → 24 Dec 2027*.
+  Each file goes into the school year its date falls in (the earlier of created / last changed). Editing the dates re-sorts instantly.
+- **Calendar year**: a year written in the file, otherwise its last-modified year.
+- **School year / grade**: a year level written in the file, e.g. "Year 10".
 
-## No admin permissions
-The app is sandboxed. It can only touch the folder you pick in the Open panel.
-Its only network access is to Ollama on your own Mac (127.0.0.1).
+## More options
+- Folder layout: Subject › Unit › Year, Year › Subject › Unit, Subject › Year, and more
+- Leave files the AI can't place where they are
+- Skip apps and installers
+- Ignore file extensions
+- Remove folders left empty after sorting
+- Other sort modes: By Type, By Month, By Extension
 
-## Build & make a DMG (needs Xcode + XcodeGen, no sudo)
-    brew install xcodegen
-    ./build-dmg.sh
-This creates `FileSorter.dmg`. If macOS blocks the app the first time, run:
-    xattr -dr com.apple.quarantine "/Applications/File Sorter.app"
-or go to System Settings → Privacy & Security → **Open Anyway**.
+## AI engines (both local)
+- **Apple Intelligence**: macOS 26+ on Apple Silicon, turned on in System Settings.
+- **Ollama**: for other Macs. Install from ollama.com into Applications, then `ollama pull llama3.2`.
+
+## Building
+GitHub Actions builds the DMG and runs the logic tests (`Tests/run-tests.sh`) on every push.
+To build locally you need Xcode and XcodeGen: `./build-dmg.sh`
