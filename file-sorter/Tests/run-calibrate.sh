@@ -4,5 +4,5 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 S=MacFileSorter
 cp Tests/calibrate.swift build/main.swift
-xcrun swiftc -O -o build/calibrate $S/FileMetadata.swift $S/Learning.swift $S/FileSorter.swift $S/FileIndex.swift $S/SubjectClassifier.swift build/main.swift
+xcrun swiftc -O -o build/calibrate $S/FileMetadata.swift $S/Learning.swift $S/FileSorter.swift $S/FileIndex.swift $S/SubjectClassifier.swift $S/SchoolYears.swift build/main.swift
 ./build/calibrate
