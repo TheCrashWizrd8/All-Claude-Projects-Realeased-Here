@@ -167,7 +167,9 @@ enum CoursePipeline {
             let input = ClassifierInput(fileName: fileName, excerpt: excerpt, knownSubjects: [], knownUnits: [:],
                                         similar: similar, yearMeaning: yearMeaning,
                                         evidence: evidence(subjects))
-            let answer = try await classifier.choose(input, options: options, descriptions: descriptions)
+            let answer: (choice: String, year: String)
+            do { answer = try await classifier.choose(input, options: options, descriptions: descriptions) }
+            catch where top.score > 0 { answer = (top.name, "") } // AI failed: fall back to the topic words
             year = answer.year
             if let picked = options.first(where: { TopicMatcher.normalize($0) == TopicMatcher.normalize(answer.choice) }) {
                 subject = picked
@@ -205,7 +207,9 @@ enum CoursePipeline {
                 let input = ClassifierInput(fileName: fileName, excerpt: excerpt, knownSubjects: [], knownUnits: [:],
                                             similar: similar, yearMeaning: yearMeaning,
                                             evidence: evidence(units))
-                let answer = try await classifier.choose(input, options: names, descriptions: descriptions)
+                let answer: (choice: String, year: String)
+                do { answer = try await classifier.choose(input, options: names, descriptions: descriptions) }
+                catch { answer = (topU.score > 0 ? topU.name : "General", "") } // AI failed: use the topic words
                 if year.isEmpty { year = answer.year }
                 unit = names.first { TopicMatcher.normalize($0) == TopicMatcher.normalize(answer.choice) } ?? (topU.score > 0 ? topU.name : "General")
             } else if topU.score > 0 {

@@ -91,8 +91,10 @@ enum Prompt {
         telecommunications. Judge by subject matter, not by the type of document: an essay or \
         report about binary, logic gates or circuits belongs with the engineering/technology subject, \
         not English; English is for literature, language, writing about texts and persuasion. \
-        Use the topics listed for each unit. Pick "\(Course.notSchoolwork)" only if the file is clearly \
-        not schoolwork or there is no information at all.
+        Use the topics listed for each unit. Almost everything you are shown is schoolwork: a \
+        worksheet, essay, report, notes or exam about any academic topic belongs to one of the \
+        options. Pick "\(Course.notSchoolwork)" ONLY for things like receipts, personal photos, \
+        installers or forms, or when there is no information at all.
         Also give: \(yearRule(year))
         """
     }
@@ -100,6 +102,7 @@ enum Prompt {
     static func choiceRequest(_ input: ClassifierInput, descriptions: [String]) -> String {
         var lines = ["Options:"]
         lines += descriptions.enumerated().map { "\($0.offset + 1). \($0.element)" }
+        lines.append("\(descriptions.count + 1). \(Course.notSchoolwork) (only if it is clearly not schoolwork)")
         lines.append("File name: \(input.fileName)")
         if !input.evidence.isEmpty {
             lines.append("Topic words found in this file (strong evidence; prefer the option they point to unless the content clearly says otherwise): \(input.evidence)")
@@ -215,8 +218,10 @@ struct OllamaProfile {
         if isReasoning {
             // DeepSeek's guidance for R1: temperature 0.5–0.7 (0.6 recommended), top_p 0.95,
             // no system prompt, and enough context/tokens to finish reasoning.
-            options = ["temperature": 0.6, "top_p": 0.95, "num_ctx": 8192, "num_predict": 4096]
-            timeout = 600
+            // Thinking is capped so a file never takes minutes; if it runs out, we ask again
+            // without thinking (see OllamaClassifier.generate).
+            options = ["temperature": 0.6, "top_p": 0.95, "num_ctx": 8192, "num_predict": 2048]
+            timeout = 300
         } else {
             options = ["temperature": 0, "num_ctx": 4096]
             timeout = 180
@@ -271,28 +276,35 @@ struct OllamaClassifier: SubjectClassifier {
     }
 
     /// Sends one request and returns the model's JSON answer (with any reasoning removed).
+    /// Reasoning models first get to think; if that times out or gives no usable answer,
+    /// they're asked once more to answer straight away.
     private func generate(system: String, prompt: String, schema: [String: Any]) async throws -> Data {
         let profile = self.profile
-        var body: [String: Any] = [
-            "model": model,
-            "format": schema,
-            "stream": false,
-            "options": profile.options,
-        ]
-        if profile.isReasoning {
-            // R1 works best with everything in the user message, and with its thinking kept
-            // separate from the answer ("think": newer Ollama versions; older ones ignore it).
-            body["prompt"] = system + "\n\n" + prompt
-            body["think"] = true
-        } else {
-            body["system"] = system
-            body["prompt"] = prompt
+        guard profile.isReasoning else {
+            return try await send(["system": system, "prompt": prompt], options: profile.options,
+                                  schema: schema, timeout: profile.timeout)
         }
+        // R1 works best with everything in the user message and its thinking kept separate.
+        let full = system + "\n\n" + prompt
+        do {
+            return try await send(["prompt": full, "think": true], options: profile.options,
+                                  schema: schema, timeout: profile.timeout)
+        } catch {
+            var quick = profile.options
+            quick["num_predict"] = 300
+            return try await send(["prompt": full, "think": false], options: quick, schema: schema, timeout: 120)
+        }
+    }
+
+    private func send(_ fields: [String: Any], options: [String: Any], schema: [String: Any],
+                      timeout: TimeInterval) async throws -> Data {
+        var body: [String: Any] = ["model": model, "format": schema, "stream": false, "options": options]
+        body.merge(fields) { $1 }
         var request = URLRequest(url: base.appendingPathComponent("api/generate"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        request.timeoutInterval = profile.timeout
+        request.timeoutInterval = timeout
 
         let (data, _) = try await URLSession.shared.data(for: request)
         struct Reply: Decodable { let response: String?; let error: String? }

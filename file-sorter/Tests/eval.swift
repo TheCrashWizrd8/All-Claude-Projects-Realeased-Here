@@ -65,8 +65,11 @@ print("Mode: \(modelName.map { "topics + AI (\($0))" } ?? "topic words only (no 
 var subjectRight = 0, unitRight = 0, unitTotal = 0, aiCalls = 0
 for c in evalCases {
     let start = Date()
-    let r = try? await CoursePipeline.classify(fileName: c.file, excerpt: c.text, course: course, similar: [],
-                                                 yearMeaning: .schoolPeriods, classifier: classifier)
+    var r: CoursePipeline.Result?
+    do {
+        r = try await CoursePipeline.classify(fileName: c.file, excerpt: c.text, course: course, similar: [],
+                                              yearMeaning: .schoolPeriods, classifier: classifier)
+    } catch { print("  error for \(c.file): \(error.localizedDescription) after \(Int(Date().timeIntervalSince(start)))s") }
     let got = r?.info
     let sOK = got?.subject == c.subject
     let uOK = c.unit == nil || got?.unit == c.unit

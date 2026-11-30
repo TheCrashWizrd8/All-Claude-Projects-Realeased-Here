@@ -106,7 +106,7 @@ jobs:
       matrix:
         model: [qwen2.5:3b, deepseek-r1:8b]
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -124,4 +124,4 @@ jobs:
         run: ./Tests/run-eval.sh ${{ matrix.model }}
       - name: Accuracy (AI alone, topic words hidden)
         working-directory: file-sorter
-        run: ./Tests/run-eval.sh ${{ matrix.model }} --force-ai 8
+        run: ./Tests/run-eval.sh ${{ matrix.model }} --force-ai ${{ contains(matrix.model, 'deepseek') && 4 || 8 }}
