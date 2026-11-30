@@ -169,24 +169,24 @@ enum CoursePipeline {
                                         evidence: evidence(subjects))
             let answer = try await classifier.choose(input, options: options, descriptions: descriptions)
             year = answer.year
-            guard let picked = options.first(where: { TopicMatcher.normalize($0) == TopicMatcher.normalize(answer.choice) }) else {
-                // "Not schoolwork": trust it only if no topic words were found at all.
-                if top.score > 0 { subject = top.name; confidence = 0.4; return try await finish() }
+            if let picked = options.first(where: { TopicMatcher.normalize($0) == TopicMatcher.normalize(answer.choice) }) {
+                subject = picked
+                confidence = 0.6
+            } else if top.score > 0 {
+                // "Not schoolwork", but topic words were found: go with the evidence.
+                subject = top.name
+                confidence = 0.4
+            } else {
                 return Result(info: SubjectInfo(subject: "Unsorted", unit: "", year: year), source: .ai, confidence: nil,
                               note: "AI: not schoolwork")
             }
-            subject = picked
-            confidence = 0.6
         } else if top.score > 0 {
             subject = top.name
         } else {
             return nil // no evidence and no AI available
         }
 
-        return try await finish()
-
         // Stage 2: module within that subject.
-        func finish() async throws -> Result {
         let units = matcher.rankUnits(of: subject, fileName: fileName, text: excerpt)
         var unit = "General"
         if let topU = units.first {
@@ -218,7 +218,6 @@ enum CoursePipeline {
                       source: usedAI ? .ai : .topics,
                       confidence: usedAI ? nil : confidence,
                       note: note)
-        }
     }
 
     private static func evidence(_ ranked: [TopicMatcher.Ranked]) -> String {
