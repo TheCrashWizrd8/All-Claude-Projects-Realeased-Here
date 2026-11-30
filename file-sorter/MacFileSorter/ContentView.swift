@@ -254,7 +254,8 @@ private struct OptionsView: View {
             }
             .padding(16)
         }
-        .frame(width: 520, height: 640)
+        .frame(width: 520)
+        .frame(minHeight: 380, idealHeight: 600, maxHeight: 640)
         .confirmationDialog("Forget all \(model.memoryCount) learned files?", isPresented: $confirmForget) {
             Button("Forget", role: .destructive) { model.forgetLearning() }
         } message: {

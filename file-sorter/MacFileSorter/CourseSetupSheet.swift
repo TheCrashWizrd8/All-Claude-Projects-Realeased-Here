@@ -47,7 +47,7 @@ struct CourseSetupSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 700, height: 640)
+        .frame(minWidth: 600, idealWidth: 700, maxWidth: 800, minHeight: 380, idealHeight: 600, maxHeight: 640)
     }
 }
 

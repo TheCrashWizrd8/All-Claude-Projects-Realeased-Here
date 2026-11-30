@@ -232,7 +232,8 @@ private struct ScopeScreen: View {
                 Text("Reading your files…").font(.title2.bold())
                 Text("Cards appear as files are analysed.").foregroundStyle(.white.opacity(0.7))
             } else if model.mode == .subject && model.stats.needsAnalysis > 0 {
-                Text("\(model.stats.needsAnalysis) files haven't been analysed yet")
+                Text(model.stats.needsAnalysis == 1 ? "1 file hasn't been analysed yet"
+                     : "\(model.stats.needsAnalysis) files haven't been analysed yet")
                     .font(.title2.bold())
                 Text(model.includeSubfolders
                      ? "Includes files in subfolders. Labels are saved on each file, so this only happens once."
