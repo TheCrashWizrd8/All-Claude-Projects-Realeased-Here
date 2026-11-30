@@ -202,9 +202,32 @@ struct AppleClassifier: SubjectClassifier {
 
 // MARK: - Ollama (local server on this Mac)
 
+/// How to talk to a particular local model. Reasoning models (DeepSeek-R1, QwQ, Qwen3) think
+/// before answering: they get their recommended settings, room to think, and longer time limits.
+struct OllamaProfile {
+    let isReasoning: Bool
+    let options: [String: Any]
+    let timeout: TimeInterval
+
+    init(model: String) {
+        let m = model.lowercased()
+        isReasoning = m.contains("deepseek-r1") || m.contains("qwq") || m.contains("qwen3") || m.contains("-r1")
+        if isReasoning {
+            // DeepSeek's guidance for R1: temperature 0.5–0.7 (0.6 recommended), top_p 0.95,
+            // no system prompt, and enough context/tokens to finish reasoning.
+            options = ["temperature": 0.6, "top_p": 0.95, "num_ctx": 8192, "num_predict": 4096]
+            timeout = 600
+        } else {
+            options = ["temperature": 0, "num_ctx": 4096]
+            timeout = 180
+        }
+    }
+}
+
 struct OllamaClassifier: SubjectClassifier {
     let model: String
     private let base = URL(string: "http://127.0.0.1:11434")!
+    var profile: OllamaProfile { OllamaProfile(model: model) }
 
     func checkAvailability() async throws {
         struct Tags: Decodable { struct Model: Decodable { let name: String }; let models: [Model] }
@@ -226,21 +249,8 @@ struct OllamaClassifier: SubjectClassifier {
             "properties": ["subject": ["type": "string"], "unit": ["type": "string"], "year": ["type": "string"]],
             "required": ["subject", "unit", "year"],
         ]
-        let body: [String: Any] = [
-            "model": model,
-            "system": Prompt.instructions(input.yearMeaning),
-            "prompt": Prompt.request(input),
-            "format": schema,
-            "stream": false,
-            "options": ["temperature": 0],
-        ]
-        var request = URLRequest(url: base.appendingPathComponent("api/generate"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        request.timeoutInterval = 180
-
-        return try JSONDecoder().decode(SubjectInfo.self, from: try await send(request))
+        let data = try await generate(system: Prompt.instructions(input.yearMeaning), prompt: Prompt.request(input), schema: schema)
+        return try JSONDecoder().decode(SubjectInfo.self, from: data)
     }
 
     func choose(_ input: ClassifierInput, options: [String], descriptions: [String]) async throws -> (choice: String, year: String) {
@@ -250,34 +260,91 @@ struct OllamaClassifier: SubjectClassifier {
                            "year": ["type": "string"]],
             "required": ["choice", "year"],
         ]
-        let body: [String: Any] = [
+        var prompt = Prompt.choiceRequest(input, descriptions: descriptions)
+        if profile.isReasoning {
+            prompt += "\n\nThink it through briefly, then answer with JSON: {\"choice\": <exactly one option text>, \"year\": <year or Unknown>}."
+        }
+        let data = try await generate(system: Prompt.choiceInstructions(input.yearMeaning), prompt: prompt, schema: schema)
+        struct Answer: Decodable { let choice: String; let year: String? }
+        let answer = try JSONDecoder().decode(Answer.self, from: data)
+        return (answer.choice, answer.year ?? "")
+    }
+
+    /// Sends one request and returns the model's JSON answer (with any reasoning removed).
+    private func generate(system: String, prompt: String, schema: [String: Any]) async throws -> Data {
+        let profile = self.profile
+        var body: [String: Any] = [
             "model": model,
-            "system": Prompt.choiceInstructions(input.yearMeaning),
-            "prompt": Prompt.choiceRequest(input, descriptions: descriptions),
             "format": schema,
             "stream": false,
-            "options": ["temperature": 0],
+            "options": profile.options,
         ]
+        if profile.isReasoning {
+            // R1 works best with everything in the user message, and with its thinking kept
+            // separate from the answer ("think": newer Ollama versions; older ones ignore it).
+            body["prompt"] = system + "\n\n" + prompt
+            body["think"] = true
+        } else {
+            body["system"] = system
+            body["prompt"] = prompt
+        }
         var request = URLRequest(url: base.appendingPathComponent("api/generate"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        request.timeoutInterval = 180
-        struct Answer: Decodable { let choice: String; let year: String? }
-        let answer = try JSONDecoder().decode(Answer.self, from: try await send(request))
-        return (answer.choice, answer.year ?? "")
-    }
+        request.timeoutInterval = profile.timeout
 
-    /// Sends a request and returns the model's JSON answer.
-    private func send(_ request: URLRequest) async throws -> Data {
         let (data, _) = try await URLSession.shared.data(for: request)
         struct Reply: Decodable { let response: String?; let error: String? }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         if let error = reply.error { throw ClassifierError(message: "Ollama: \(error)") }
-        guard let json = reply.response?.data(using: .utf8) else {
-            throw ClassifierError(message: "Ollama returned an empty answer.")
+        guard let text = reply.response, let json = Self.extractJSON(text) else {
+            throw ClassifierError(message: "The model didn't give a usable answer.")
         }
         return json
+    }
+
+    /// Pulls the JSON object out of a reply, skipping any <think>…</think> reasoning.
+    static func extractJSON(_ text: String) -> Data? {
+        var t = text
+        if let end = t.range(of: "</think>") { t = String(t[end.upperBound...]) }
+        guard let open = t.firstIndex(of: "{"), let close = t.lastIndex(of: "}"), open < close else { return nil }
+        return String(t[open...close]).data(using: .utf8)
+    }
+}
+
+/// Only one AI request at a time across all windows: the on-device models don't like
+/// being asked several things at once, and a queue is just as fast overall.
+actor AIGate {
+    static let shared = AIGate()
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        if !busy { busy = true; return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func release() {
+        if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
+    }
+}
+
+struct QueuedClassifier: SubjectClassifier {
+    let inner: any SubjectClassifier
+
+    func checkAvailability() async throws { try await inner.checkAvailability() }
+
+    func classify(_ input: ClassifierInput) async throws -> SubjectInfo {
+        await AIGate.shared.acquire()
+        do { let r = try await inner.classify(input); await AIGate.shared.release(); return r }
+        catch { await AIGate.shared.release(); throw error }
+    }
+
+    func choose(_ input: ClassifierInput, options: [String], descriptions: [String]) async throws -> (choice: String, year: String) {
+        await AIGate.shared.acquire()
+        do { let r = try await inner.choose(input, options: options, descriptions: descriptions); await AIGate.shared.release(); return r }
+        catch { await AIGate.shared.release(); throw error }
     }
 }
 
@@ -287,10 +354,10 @@ enum Classifiers {
     static func make(_ engine: AIEngine, ollamaModel: String) throws -> any SubjectClassifier {
         switch engine {
         case .ollama:
-            return OllamaClassifier(model: ollamaModel.trimmingCharacters(in: .whitespaces))
+            return QueuedClassifier(inner: OllamaClassifier(model: ollamaModel.trimmingCharacters(in: .whitespaces)))
         case .apple:
             #if canImport(FoundationModels)
-            if #available(macOS 26.0, *) { return AppleClassifier() }
+            if #available(macOS 26.0, *) { return QueuedClassifier(inner: AppleClassifier()) }
             #endif
             throw ClassifierError(message: "Apple Intelligence needs macOS 26 or later (and an app built with Xcode 26). Switch the AI engine to Ollama.")
         }

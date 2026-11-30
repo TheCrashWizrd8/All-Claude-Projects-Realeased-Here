@@ -63,7 +63,7 @@ shot 8-skipped --demo-folder "$DEMO" --demo-subfolders --demo-skip "Downloads st
 # Two windows analysing different folders at the same time.
 DEMO2="$PWD/build/demo/Desktop"
 mkdir -p "$DEMO2"
-for i in $(seq 1 40); do
+for i in $(seq 1 250); do
   echo "Differentiate y = x^$i using the chain rule and find the stationary points. Integral calculus question $i." > "$DEMO2/maths $i.txt"
   echo "Projectile launched at $i m/s; find the time of flight and range. Faraday's law induction question $i." > "$DEMO/physics $i.txt"
 done

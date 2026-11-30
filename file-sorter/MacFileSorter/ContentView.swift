@@ -238,6 +238,19 @@ private struct OptionsView: View {
                     }
                     if model.engine == .ollama {
                         TextField("Ollama model", text: $model.ollamaModel, prompt: Text(SorterModel.recommendedOllamaModel))
+                        Picker("Preset", selection: $model.ollamaModel) {
+                            Text("Custom").tag(model.ollamaModel)
+                            Text("DeepSeek-R1 8B (thinks first, most careful, slower)").tag("deepseek-r1:8b")
+                            Text("Qwen 2.5 7B (fast and accurate)").tag("qwen2.5:7b")
+                            Text("Qwen 2.5 3B (for 8 GB Macs)").tag("qwen2.5:3b")
+                            Text("Llama 3.1 8B").tag("llama3.1:8b")
+                        }
+                        if OllamaProfile(model: model.ollamaModel).isReasoning {
+                            Text("Reasoning model: it works through each unclear file before answering, so it takes roughly 10–60 seconds per file. Only files the topic words can't settle are sent to it.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text("Download it once in Terminal:  ollama pull \(model.ollamaModel)")
+                            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         if model.ollamaModel != SorterModel.recommendedOllamaModel {
                             Button("Use \(SorterModel.recommendedOllamaModel) (best for your \(SorterModel.memoryGB) GB Mac)") {
                                 model.ollamaModel = SorterModel.recommendedOllamaModel

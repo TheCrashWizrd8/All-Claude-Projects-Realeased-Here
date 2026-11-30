@@ -6,7 +6,13 @@ import NaturalLanguage
 enum Embedder {
     private static let model = NLEmbedding.sentenceEmbedding(for: .english)
 
+    /// Apple's embedding model crashes if two threads use it at once (e.g. two windows
+    /// analysing together), so calls take turns.
+    private static let lock = NSLock()
+
     static func vector(fileName: String, excerpt: String) -> [Float]? {
+        lock.lock()
+        defer { lock.unlock() }
         guard let model else { return nil }
         var chunks: [(text: String, weight: Float)] = []
         let nameWords = humanize(fileName)

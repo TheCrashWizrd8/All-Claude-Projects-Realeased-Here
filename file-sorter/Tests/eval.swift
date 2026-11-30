@@ -47,17 +47,23 @@ let cases: [Case] = [
     Case(file: "FOH procedures.docx", text: "Front of house procedures for ushers: checking tickets at the box office, helping patrons to their seats and handling customer complaints.", subject: "Entertainment", unit: "Customer Service"),
 ]
 
-let course = Course(subjects: HSC.mySubjects)
-let modelName = CommandLine.arguments.dropFirst().first
+// --force-ai N: hide the topic words and let the AI decide N mixed files on its own.
+let args = Array(CommandLine.arguments.dropFirst())
+let forceAI = args.firstIndex(of: "--force-ai").flatMap { Int(args[$0 + 1]) }
+let modelName = args.first { !$0.hasPrefix("--") && Int($0) == nil }
+let course: Course = forceAI == nil ? Course(subjects: HSC.mySubjects)
+    : Course(subjects: HSC.mySubjects.map { s in
+        var s = s; s.topics = ""; s.units = s.units.map { var u = $0; u.topics = ""; return u }; return s })
+let evalCases: [Case] = forceAI.map { n in stride(from: 0, to: cases.count, by: max(1, cases.count / n)).prefix(n).map { cases[$0] } } ?? cases
 var classifier: (any SubjectClassifier)?
 if let modelName {
     let c = OllamaClassifier(model: modelName)
     do { try await c.checkAvailability(); classifier = c } catch { print("Ollama unavailable: \(error.localizedDescription)"); exit(2) }
 }
-print("Mode: \(modelName.map { "topics + AI (\($0))" } ?? "topic words only (no AI)")\n")
+print("Mode: \(modelName.map { "topics + AI (\($0))" } ?? "topic words only (no AI)")\(forceAI != nil ? ", topic words hidden (AI decides alone)" : "")\n")
 
 var subjectRight = 0, unitRight = 0, unitTotal = 0, aiCalls = 0
-for c in cases {
+for c in evalCases {
     let start = Date()
     let r = try? await CoursePipeline.classify(fileName: c.file, excerpt: c.text, course: course, similar: [],
                                                  yearMeaning: .schoolPeriods, classifier: classifier)
@@ -70,9 +76,9 @@ for c in cases {
     let mark = sOK && uOK ? "✓" : (sOK ? "~" : "✗")
     print("\(mark) \(c.file.padding(toLength: 22, withPad: " ", startingAt: 0)) → \(got?.subject ?? "nil") › \(got?.unit ?? "-")  [\(r?.source.badge ?? "-")\(r?.source == .ai ? String(format: " %.1fs", Date().timeIntervalSince(start)) : "")]" + (sOK && uOK ? "" : "   expected \(c.subject) › \(c.unit ?? "any")"))
 }
-let sAcc = Double(subjectRight) / Double(cases.count), uAcc = Double(unitRight) / Double(unitTotal)
-print(String(format: "\nSubject accuracy: %d/%d (%.0f%%)", subjectRight, cases.count, sAcc * 100))
+let sAcc = Double(subjectRight) / Double(evalCases.count), uAcc = Double(unitRight) / Double(max(unitTotal, 1))
+print(String(format: "\nSubject accuracy: %d/%d (%.0f%%)", subjectRight, evalCases.count, sAcc * 100))
 print(String(format: "Module accuracy:  %d/%d (%.0f%%)", unitRight, unitTotal, uAcc * 100))
 print("Files that needed the AI: \(aiCalls)")
 // Topic words alone must get almost every subject right.
-if modelName == nil && sAcc < 0.9 { print("FAILED: subject accuracy below 90%"); exit(1) }
+if modelName == nil && forceAI == nil && sAcc < 0.9 { print("FAILED: subject accuracy below 90%"); exit(1) }

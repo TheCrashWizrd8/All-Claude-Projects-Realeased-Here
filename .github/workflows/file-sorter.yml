@@ -101,19 +101,27 @@ jobs:
 
   accuracy-with-ai:
     if: github.ref != 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [qwen2.5:3b, deepseek-r1:8b]
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
-      - name: Install Ollama and a model
+      - name: Install Ollama and the model
         run: |
           brew install ollama
           (ollama serve > /tmp/ollama.log 2>&1 &)
           sleep 5
-          ollama pull qwen2.5:3b
+          ollama --version
+          ollama pull ${{ matrix.model }}
       - name: Accuracy (topics + local AI)
         working-directory: file-sorter
-        run: ./Tests/run-eval.sh qwen2.5:3b
+        run: ./Tests/run-eval.sh ${{ matrix.model }}
+      - name: Accuracy (AI alone, topic words hidden)
+        working-directory: file-sorter
+        run: ./Tests/run-eval.sh ${{ matrix.model }} --force-ai 8

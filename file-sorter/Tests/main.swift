@@ -195,6 +195,13 @@ let mergedHSC = HSC.mergeImprovedTopics(into: [CourseSubject(name: "Physics", un
 check(mergedHSC[0].units[0].topics.hasPrefix("my own words") && mergedHSC[0].units[0].topics.contains("projectile"),
       "improved topics are added to saved subjects without removing your words")
 
+print("DeepSeek-R1 replies")
+let r1Reply = "<think>The file mentions derivatives and the chain rule, so it is calculus {not json}.</think>\n{\"choice\": \"Mathematics\", \"year\": \"Unknown\"}"
+let r1JSON = OllamaClassifier.extractJSON(r1Reply).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
+check(r1JSON?["choice"] == "Mathematics", "answer is read correctly even after the model's <think> reasoning")
+check(OllamaProfile(model: "deepseek-r1:8b").isReasoning && !OllamaProfile(model: "qwen2.5:7b").isReasoning, "DeepSeek-R1 gets reasoning-model settings")
+check((OllamaProfile(model: "deepseek-r1:8b").options["temperature"] as? Double) == 0.6, "DeepSeek-R1 uses its recommended temperature 0.6")
+
 print("Skipping folders")
 let skipper = FolderSkipper(paths: ["/r/Games"], names: " subs , Node_Modules")
 check(skipper.skips(fileIn: "/r/Games", sortingFrom: "/r"), "file directly in a skipped folder is left out")
