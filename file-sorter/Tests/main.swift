@@ -241,11 +241,11 @@ check(DuplicateFinder.stem("Assignment_v3 FINAL.docx") == "assignment" && Duplic
       "version markers removed from names, but numbers like “Unit 2” kept")
 
 print("Year from the file's own dates")
-let periods = SchoolYears.defaultPeriods
-check(DocumentDates.writtenYear(in: "Yr 11 Chemistry practice paper", periods: periods) == "Year 11", "“Yr 11” written on a file means Year 11")
-check(DocumentDates.writtenYear(in: "Year12 Physics", periods: periods) == "Year 12", "“Year12” (no space) means Year 12")
-check(DocumentDates.writtenYear(in: "Data from the year 2019", periods: periods) == nil, "“year 2019” is not a school year")
-check(DocumentDates.writtenYear(in: "Year 9 revision", periods: periods) == nil, "a year you don't have set up is ignored")
+let terms = SchoolYears.defaultPeriods
+check(DocumentDates.writtenYear(in: "Yr 11 Chemistry practice paper", periods: terms) == "Year 11", "“Yr 11” written on a file means Year 11")
+check(DocumentDates.writtenYear(in: "Year12 Physics", periods: terms) == "Year 12", "“Year12” (no space) means Year 12")
+check(DocumentDates.writtenYear(in: "Data from the year 2019", periods: terms) == nil, "“year 2019” is not a school year")
+check(DocumentDates.writtenYear(in: "Year 9 revision", periods: terms) == nil, "a year you don't have set up is ignored")
 let written = DocumentDates.writtenDate(in: "Name: Sam   Date: 14 March 2027   Topic: Projectiles")
 check(written.map { Calendar.current.component(.year, from: $0) } == 2027, "a date written on the page is read")
 check(DocumentDates.writtenDate(in: "Due Friday 3pm") == nil, "dates without a year are ignored")
@@ -264,15 +264,15 @@ zip.currentDirectoryURL = tmp.appendingPathComponent("docx-src")
 zip.arguments = ["-q", "-r", docx.path, "docProps"]
 try zip.run(); zip.waitUntilExit()
 let now = Date()
-let wd = DocumentDates.find(url: docx, fileName: docx.lastPathComponent, excerpt: "", created: now, modified: now, periods: periods)
-check(wd.reason == "document's created date" && wd.date.map { SchoolYears.name(for: $0, in: periods) } == "Year 12",
+let wd = DocumentDates.find(url: docx, fileName: docx.lastPathComponent, excerpt: "", created: now, modified: now, periods: terms)
+check(wd.reason == "document's created date" && wd.date.map { SchoolYears.name(for: $0, in: terms) } == "Year 12",
       "a copied Word file uses the date saved inside it (\(wd.reason))")
 let reused = DocumentDates.pick(created: SchoolYears.date(2019, 2, 1), modified: SchoolYears.date(2027, 3, 1))
 check(reused.map { Calendar.current.component(.year, from: $0) } == 2027, "an old template edited years later uses the edit date")
 let plain = write("plain.txt", "Some notes")
-let pd = DocumentDates.find(url: plain, fileName: "plain.txt", excerpt: "Some notes", created: SchoolYears.date(2026, 3, 1), modified: now, periods: periods)
-check(pd.reason == "file dates" && pd.date.map { SchoolYears.name(for: $0, in: periods) } == "Year 11", "files with no inside dates use the earliest Finder date")
-let yw = DocumentDates.find(url: plain, fileName: "Year 11 notes.txt", excerpt: "", created: now, modified: now, periods: periods)
+let pd = DocumentDates.find(url: plain, fileName: "plain.txt", excerpt: "Some notes", created: SchoolYears.date(2026, 3, 1), modified: now, periods: terms)
+check(pd.reason == "file dates" && pd.date.map { SchoolYears.name(for: $0, in: terms) } == "Year 11", "files with no inside dates use the earliest Finder date")
+let yw = DocumentDates.find(url: plain, fileName: "Year 11 notes.txt", excerpt: "", created: now, modified: now, periods: terms)
 check(yw.writtenYear == "Year 11", "a year written in the file name wins")
 
 print(failures == 0 ? "\nAll tests passed" : "\n\(failures) test(s) failed")
