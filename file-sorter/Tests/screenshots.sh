@@ -35,13 +35,18 @@ label "$DEMO/Downloads stuff/random receipt.txt" Unknown "" ai
 
 OUT="$PWD/build/screens"; rm -rf "$OUT"; mkdir -p "$OUT"
 system_profiler SPDisplaysDataType | grep -i resolution > "$OUT/display.txt" || true
+sw_vers > "$OUT/macos-version.txt"
 shot() {
   local name="$1"; shift
-  open -n "$APP" --args "$@"
-  sleep 7
+  "$APP/Contents/MacOS/MacFileSorter" "$@" > "$OUT/$name.log" 2>&1 &
+  local pid=$!
+  sleep 2; osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' 2>/dev/null || true
+  sleep 6
   screencapture -x "$OUT/$name.png"
-  pkill -f "MacFileSorter.app/Contents/MacOS/MacFileSorter" || true
+  if ! kill -0 "$pid" 2>/dev/null; then echo "CRASHED or exited" >> "$OUT/$name.log"; fi
+  kill "$pid" 2>/dev/null || true
   sleep 2
+  [ -s "$OUT/$name.log" ] || rm -f "$OUT/$name.log"
 }
 shot 1-welcome
 shot 2-top-level --demo-folder "$DEMO" --demo-course
@@ -50,4 +55,8 @@ shot 4-group-open --demo-folder "$DEMO" --demo-subfolders --demo-course --demo-g
 shot 5-subfolder --demo-folder "$DEMO" --demo-scope "Term 4" --demo-subfolders --demo-course
 shot 6-course-sheet --demo-folder "$DEMO" --demo-course --demo-sheet course
 shot 7-options-sheet --demo-folder "$DEMO" --demo-sheet options
+# Any crash reports
+for f in ~/Library/Logs/DiagnosticReports/*MacFileSorter* /Library/Logs/DiagnosticReports/*MacFileSorter*; do
+  [ -f "$f" ] && head -120 "$f" > "$OUT/crash-$(basename "$f").txt"
+done
 ls -la "$OUT"

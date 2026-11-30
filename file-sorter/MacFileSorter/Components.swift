@@ -102,6 +102,8 @@ struct Pill: View {
     var body: some View {
         Label(text, systemImage: symbol)
             .font(.callout.weight(.medium))
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 12).padding(.vertical, 5)
             .background(.white.opacity(0.12), in: Capsule())
     }

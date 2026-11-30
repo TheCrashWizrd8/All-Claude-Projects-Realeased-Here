@@ -125,13 +125,16 @@ private struct ScopeScreen: View {
             bottomBar
         }
         .onChange(of: model.scopeURL) { _ in openGroup = nil }
-        .onChange(of: groups.count) { _ in
-            if openGroup == nil, let demo = model.demoValue("--demo-group"), groups.contains(where: { $0.name == demo }) {
-                openGroup = demo
-            }
-        }
+        .onChange(of: groups.count) { _ in openDemoGroup() }
+        .onAppear { openDemoGroup() }
         .onChange(of: groups.map(\.name)) { names in
             if let open = openGroup, !names.contains(open) { openGroup = nil }
+        }
+    }
+
+    private func openDemoGroup() {
+        if openGroup == nil, let demo = model.demoValue("--demo-group"), groups.contains(where: { $0.name == demo }) {
+            openGroup = demo
         }
     }
 
@@ -141,8 +144,10 @@ private struct ScopeScreen: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(model.scopeName).font(.system(size: 28, weight: .bold)).lineLimit(1)
-                    Text(model.scopeBreadcrumb.joined(separator: "  ›  "))
-                        .font(.callout).foregroundStyle(.white.opacity(0.65)).lineLimit(1).truncationMode(.head)
+                    if model.scopeBreadcrumb.count > 1 {
+                        Text(model.scopeBreadcrumb.joined(separator: "  ›  "))
+                            .font(.callout).foregroundStyle(.white.opacity(0.65)).lineLimit(1).truncationMode(.head)
+                    }
                 }
                 Spacer()
                 Menu {
@@ -162,23 +167,18 @@ private struct ScopeScreen: View {
                 .fixedSize()
             }
 
-            HStack(spacing: 14) {
+            // Two flexible rows so nothing is ever wider than the window.
+            HStack(spacing: 12) {
                 Picker("Sort by", selection: $model.mode) {
-                    ForEach(SortMode.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
+                    ForEach(SortMode.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 440)
-
-                if model.mode == .subject {
-                    Picker("Folders", selection: $model.template) {
-                        ForEach(FolderTemplate.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .frame(width: 250)
-                }
-                Spacer()
+                .fixedSize()
+                Spacer(minLength: 8)
                 Toggle("Include subfolders", isOn: $model.includeSubfolders)
                     .toggleStyle(.switch)
+                    .fixedSize()
                     .help("Also sort files that are inside this folder's subfolders")
             }
             .disabled(model.isWorking)
@@ -189,7 +189,8 @@ private struct ScopeScreen: View {
 
     private var statsStrip: some View {
         let s = model.stats
-        return ScrollView(.horizontal, showsIndicators: false) {
+        return HStack(spacing: 12) {
+          ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Pill(symbol: "doc.on.doc", text: "\(s.files) files")
                 if model.mode == .subject {
@@ -203,8 +204,23 @@ private struct ScopeScreen: View {
                 }
                 if s.skipped > 0 { Pill(symbol: "eye.slash", text: "\(s.skipped) skipped") }
             }
-            .padding(.horizontal, 28)
+          }
+          if model.mode == .subject {
+              Menu {
+                  Picker("Folder layout", selection: $model.template) {
+                      ForEach(FolderTemplate.allCases) { Text($0.rawValue).tag($0) }
+                  }
+                  .pickerStyle(.inline)
+              } label: {
+                  Label(model.template.rawValue, systemImage: "folder.badge.gearshape")
+              }
+              .menuStyle(.borderlessButton)
+              .fixedSize()
+              .help("How folders are nested")
+              .disabled(model.isWorking)
+          }
         }
+        .padding(.horizontal, 28)
         .padding(.vertical, 14)
     }
 
@@ -366,9 +382,10 @@ private struct GroupCard: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(group.name).font(.headline).lineLimit(1)
+                let files = "\(group.files.count) file\(group.files.count == 1 ? "" : "s")"
                 Text(group.subfolderCount > 0
-                     ? "\(group.files.count) files · \(group.subfolderCount) folder\(group.subfolderCount == 1 ? "" : "s") inside"
-                     : "\(group.files.count) file\(group.files.count == 1 ? "" : "s")")
+                     ? "\(files) · \(group.subfolderCount) folder\(group.subfolderCount == 1 ? "" : "s") inside"
+                     : files)
                     .font(.callout).foregroundStyle(.white.opacity(0.7))
             }
         }

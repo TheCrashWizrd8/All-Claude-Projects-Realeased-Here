@@ -16,54 +16,23 @@ struct CourseSetupSheet: View {
             }
             .padding(20)
 
-            Form {
-                if model.subjects.isEmpty {
-                    Section {
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if model.subjects.isEmpty {
                         Text("No subjects yet. Without them, the AI names subjects and units itself, which can give you many near-duplicate units.")
                             .foregroundStyle(.secondary)
+                            .padding(.vertical, 20)
+                    }
+                    ForEach(model.subjects) { subject in
+                        SubjectEditor(subjectID: subject.id)
                     }
                 }
-                ForEach($model.subjects) { $subject in
-                    Section {
-                        HStack {
-                            TextField("Subject", text: $subject.name, prompt: Text("e.g. Engineering"))
-                                .font(.headline)
-                            Button(role: .destructive) {
-                                let id = subject.id
-                                model.subjects.removeAll { $0.id == id }
-                            } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless)
-                            .help("Remove subject")
-                        }
-                        TextField("Subject topics (optional)", text: $subject.topics,
-                                  prompt: Text("Words that describe the whole subject"))
-                            .font(.callout)
-                        ForEach($subject.units) { $unit in
-                            HStack(alignment: .firstTextBaseline) {
-                                Image(systemName: "folder").foregroundStyle(.secondary)
-                                TextField("Unit", text: $unit.name, prompt: Text("Unit name"))
-                                    .frame(width: 190)
-                                TextField("Topics", text: $unit.topics, prompt: Text("Key topics, comma separated"))
-                                Button {
-                                    let id = unit.id
-                                    subject.units.removeAll { $0.id == id }
-                                } label: { Image(systemName: "minus.circle") }
-                                .buttonStyle(.borderless)
-                            }
-                        }
-                        HStack {
-                            Button("Add Unit") { subject.units.append(CourseUnit(name: "Unit \(subject.units.count + 1)")) }
-                            if subject.units.isEmpty {
-                                Button("Add Units 1–4") {
-                                    subject.units = (1...4).map { CourseUnit(name: "Unit \($0)") }
-                                }
-                            }
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
+                .padding(20)
             }
-            .formStyle(.grouped)
+
+            Divider()
 
             HStack {
                 Button("Add Subject") {
@@ -78,6 +47,92 @@ struct CourseSetupSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 680, height: 640)
+        .frame(width: 700, height: 640)
+    }
+}
+
+/// Edits one subject. Looks the subject up by id each time, so deleting rows never
+/// leaves a binding pointing at something that no longer exists.
+private struct SubjectEditor: View {
+    let subjectID: UUID
+    @EnvironmentObject private var model: SorterModel
+
+    private var index: Int? { model.subjects.firstIndex { $0.id == subjectID } }
+
+    private func update(_ change: (inout CourseSubject) -> Void) {
+        guard let i = index else { return }
+        var copy = model.subjects[i]
+        change(&copy)
+        model.subjects[i] = copy
+    }
+
+    private func text(_ get: @escaping (CourseSubject) -> String,
+                      _ set: @escaping (inout CourseSubject, String) -> Void) -> Binding<String> {
+        Binding(get: { index.map { get(model.subjects[$0]) } ?? "" },
+                set: { value in update { set(&$0, value) } })
+    }
+
+    var body: some View {
+        if let i = index {
+            let subject = model.subjects[i]
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    TextField("Subject", text: text({ $0.name }, { $0.name = $1 }), prompt: Text("Subject name, e.g. Engineering"))
+                        .textFieldStyle(.roundedBorder)
+                        .font(.headline)
+                    Button(role: .destructive) {
+                        model.subjects.removeAll { $0.id == subjectID }
+                    } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless)
+                    .help("Remove subject")
+                }
+                TextField("Subject topics", text: text({ $0.topics }, { $0.topics = $1 }),
+                          prompt: Text("Optional: words that describe the whole subject"))
+                    .textFieldStyle(.roundedBorder)
+                    .font(.callout)
+
+                ForEach(subject.units) { unit in
+                    let unitID = unit.id
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder").foregroundStyle(.secondary)
+                        TextField("Unit", text: unitText(unitID, \.name), prompt: Text("Unit name"))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 200)
+                        TextField("Topics", text: unitText(unitID, \.topics), prompt: Text("Key topics, comma separated"))
+                            .textFieldStyle(.roundedBorder)
+                        Button {
+                            update { $0.units.removeAll { $0.id == unitID } }
+                        } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(.borderless)
+                        .help("Remove unit")
+                    }
+                    .padding(.leading, 12)
+                }
+
+                HStack {
+                    Button("Add Unit") { update { $0.units.append(CourseUnit(name: "Unit \($0.units.count + 1)")) } }
+                    if subject.units.isEmpty {
+                        Button("Add Units 1–4") { update { $0.units = (1...4).map { CourseUnit(name: "Unit \($0)") } } }
+                    }
+                }
+                .buttonStyle(.borderless)
+                .padding(.leading, 12)
+            }
+            .padding(14)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private func unitText(_ unitID: UUID, _ field: WritableKeyPath<CourseUnit, String>) -> Binding<String> {
+        Binding(
+            get: {
+                guard let i = index, let u = model.subjects[i].units.first(where: { $0.id == unitID }) else { return "" }
+                return u[keyPath: field]
+            },
+            set: { value in
+                update { subject in
+                    if let j = subject.units.firstIndex(where: { $0.id == unitID }) { subject.units[j][keyPath: field] = value }
+                }
+            })
     }
 }

@@ -44,7 +44,11 @@ jobs:
 
   screenshots:
     if: github.ref != 'refs/heads/main'
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -58,9 +62,10 @@ jobs:
       - name: Push screenshots to the file-sorter-screens branch
         env:
           GH_TOKEN: ${{ github.token }}
+        if: always()
         run: |
           cd file-sorter/build/screens
           git init -q -b shots
           git add .
           git -c user.name=ci -c user.email=ci@example.com commit -q -m "UI screenshots for ${GITHUB_SHA}"
-          git push -f -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" shots:file-sorter-screens
+          git push -f -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" shots:file-sorter-screens-${{ matrix.os }}
