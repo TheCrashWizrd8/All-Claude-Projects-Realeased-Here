@@ -1,0 +1,9 @@
+demo: duplicates 2 identical groups, 1 version groups, 1 clutter
+windows: 4 active=true hidden=false
+SwiftUI.AppKitWindow frame={{0, 63}, {1024, 674}} visible=true onScreen=true min=false level=0 screen={{0, 0}, {1024, 768}}
+_TtC7SwiftUIP33_7B5508BFB2B0CAF1E28E206F2014E66B23SheetPresentationWindow frame={{212, 85}, {600, 600}} visible=true onScreen=true min=false level=0 screen={{0, 0}, {1024, 768}}
+TUINSWindow frame={{0, 0}, {500, 500}} visible=false onScreen=true min=false level=0 screen={{0, 0}, {1024, 768}}
+SPRoundedWindow frame={{234, 263}, {312, 237}} visible=false onScreen=true min=false level=101 screen={{0, 0}, {1024, 768}}
+    NSQuitAlwaysKeepsWindows = 0;
+    "NSSplitView Subview Frames sorter-AppWindow-1, SidebarNavigationSplitView" =     (
+    "NSWindow Frame sorter-AppWindow-1" = "0 63 1024 674 0 0 1024 737 ";
