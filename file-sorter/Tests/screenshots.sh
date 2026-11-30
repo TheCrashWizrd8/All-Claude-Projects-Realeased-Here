@@ -59,6 +59,24 @@ shot 6-course-sheet --demo-folder "$DEMO" --demo-hsc --demo-sheet course
 shot 6b-course-sheet-empty --demo-folder "$DEMO" --demo-sheet course
 shot 7-options-sheet --demo-folder "$DEMO" --demo-sheet options
 shot 8-skipped --demo-folder "$DEMO" --demo-subfolders --demo-skip "Downloads stuff"
+
+# Two windows analysing different folders at the same time.
+DEMO2="$PWD/build/demo/Desktop"
+mkdir -p "$DEMO2"
+for i in $(seq 1 40); do
+  echo "Differentiate y = x^$i using the chain rule and find the stationary points. Integral calculus question $i." > "$DEMO2/maths $i.txt"
+  echo "Projectile launched at $i m/s; find the time of flight and range. Faraday's law induction question $i." > "$DEMO/physics $i.txt"
+done
+two() {
+  "$APP/Contents/MacOS/MacFileSorter" --demo-folder "$DEMO" --demo-folder2 "$DEMO2" --demo-two-windows --demo-analyze --demo-hsc --demo-subfolders > "$OUT/9-two-windows.log" 2>&1 &
+  local pid=$!
+  sleep 25
+  screencapture -x "$OUT/9-two-windows.png"
+  if kill -0 "$pid" 2>/dev/null; then echo "STILL RUNNING (no crash)" >> "$OUT/9-two-windows.log"; else echo "CRASHED or exited" >> "$OUT/9-two-windows.log"; fi
+  kill "$pid" 2>/dev/null || true
+  sleep 2
+}
+two
 # Any crash reports
 for f in ~/Library/Logs/DiagnosticReports/*MacFileSorter* /Library/Logs/DiagnosticReports/*MacFileSorter*; do
   [ -f "$f" ] && head -120 "$f" > "$OUT/crash-$(basename "$f").txt"

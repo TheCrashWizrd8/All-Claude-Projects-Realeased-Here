@@ -35,6 +35,16 @@ if let a, let b, let c {
     } else { check(false, "vector decodes") }
 }
 
+print("Two windows at once")
+let stressTexts = (0..<16).map { "Window \($0 % 2): differentiate the function and integrate the area under the curve, question \($0)." }
+var stressResults = [Int](repeating: 0, count: stressTexts.count)
+let stressLock = NSLock()
+DispatchQueue.concurrentPerform(iterations: stressTexts.count) { i in
+    let v = Embedder.vector(fileName: "file\(i).txt", excerpt: stressTexts[i])
+    stressLock.lock(); stressResults[i] = v?.count ?? 0; stressLock.unlock()
+}
+check(stressResults.allSatisfy { $0 > 0 }, "making vectors from several threads at once works (no crash)")
+
 print("File labels (extended attributes)")
 let labelled = write("inbox/quiz.txt", "Genetics quiz")
 let meta = FileMeta(subject: "Biology", unit: "Genetics", year: "2025", source: .ai, confidence: nil,

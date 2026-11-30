@@ -125,7 +125,9 @@ final class SorterModel: ObservableObject {
         skippedFolders = d.stringArray(forKey: "skippedFolders") ?? []
         skippedFolderNames = d.string(forKey: "skippedFolderNames") ?? ""
         memoryCount = memory.count
-        if isPrimary && !startDemoIfRequested() {
+        if startDemoIfRequested() {
+            // automated check
+        } else if isPrimary {
             restoreCombineSources()
             restoreFolder()
         }
@@ -135,6 +137,7 @@ final class SorterModel: ObservableObject {
 
     private var pendingScopePath: String?
     private var rescanQueued = false
+    private var demoAnalyzePending = false
     let demoArgs = ProcessInfo.processInfo.arguments
 
     func demoValue(_ flag: String) -> String? {
@@ -143,7 +146,12 @@ final class SorterModel: ObservableObject {
     }
 
     private func startDemoIfRequested() -> Bool {
-        guard let path = demoValue("--demo-folder") else { return false }
+        // The second window in a two-window check uses its own folder.
+        let twoWindows = demoArgs.contains("--demo-two-windows")
+        guard isPrimary || twoWindows,
+              let path = isPrimary ? demoValue("--demo-folder") : (demoValue("--demo-folder2") ?? demoValue("--demo-folder"))
+        else { return false }
+        demoAnalyzePending = demoArgs.contains("--demo-analyze")
         let url = URL(fileURLWithPath: path, isDirectory: true)
         includeSubfolders = demoArgs.contains("--demo-subfolders")
         if demoArgs.contains("--demo-course") {
@@ -320,6 +328,11 @@ final class SorterModel: ObservableObject {
                 self.tree = result.tree
                 self.isScanning = false
                 if self.rescanQueued { self.rescanQueued = false; self.rescan() }
+                if self.demoAnalyzePending {
+                    self.demoAnalyzePending = false
+                    FileHandle.standardError.write("demo: window \(self.isPrimary ? 1 : 2) analysing \(self.filesInScope().count) files\n".data(using: .utf8)!)
+                    self.analyze()
+                }
                 if let s = self.scope, result.tree.find(s.path) == nil { self.scope = nil }
                 if let p = self.pendingScopePath, let node = result.tree.find(p) {
                     self.scope = node.url
@@ -614,6 +627,9 @@ final class SorterModel: ObservableObject {
             currentFile = ""
             analyzeTask = nil
             rebuildPlan()
+            if demoArgs.contains("--demo-folder") {
+                FileHandle.standardError.write("demo: window \(isPrimary ? 1 : 2) finished analysing, \(stats.labelled) labelled\n".data(using: .utf8)!)
+            }
 
             var notes: [String] = []
             if let aiError, waitingForAI > 0 {

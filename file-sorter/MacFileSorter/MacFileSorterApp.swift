@@ -49,6 +49,14 @@ struct SorterWindow: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if ProcessInfo.processInfo.arguments.contains("--demo-two-windows") {
+            // Automated check: open a second window, as File › New Window would.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                if let item = Self.newWindowMenuItem(in: NSApp.mainMenu), let action = item.action {
+                    NSApp.sendAction(action, to: item.target, from: item)
+                }
+            }
+        }
         if ProcessInfo.processInfo.arguments.contains("--self-update-test") {
             Task { @MainActor in Updater.shared.selfTest() }
         }
