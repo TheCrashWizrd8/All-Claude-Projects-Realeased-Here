@@ -8,6 +8,7 @@ struct ScopeStats {
     var inPlace = 0
     var pinned = 0
     var skipped = 0
+    var inSkippedFolders = 0
 }
 
 @MainActor
@@ -48,6 +49,10 @@ final class SorterModel: ObservableObject {
     @Published var skipAppsAndInstallers: Bool { didSet { save(skipAppsAndInstallers, "skipApps"); rebuildPlan() } }
     @Published var ignoredExtensions: String { didSet { save(ignoredExtensions, "ignoredExtensions"); rebuildPlan() } }
     @Published var removeEmptyFolders: Bool { didSet { save(removeEmptyFolders, "removeEmptyFolders") } }
+    /// Folders (full paths) you chose to skip, and folder names to always skip.
+    @Published var skippedFolders: [String] { didSet { save(skippedFolders, "skippedFolders"); rebuildPlan() } }
+    @Published var skippedFolderNames: String { didSet { save(skippedFolderNames, "skippedFolderNames"); rebuildPlan() } }
+    var skipper: FolderSkipper { FolderSkipper(paths: skippedFolders, names: skippedFolderNames) }
 
     // MARK: Plan for the current subfolder
     @Published private(set) var plan: [PlannedMove] = []
@@ -93,6 +98,8 @@ final class SorterModel: ObservableObject {
         skipAppsAndInstallers = d.object(forKey: "skipApps") as? Bool ?? true
         ignoredExtensions = d.string(forKey: "ignoredExtensions") ?? ""
         removeEmptyFolders = d.object(forKey: "removeEmptyFolders") as? Bool ?? true
+        skippedFolders = d.stringArray(forKey: "skippedFolders") ?? []
+        skippedFolderNames = d.string(forKey: "skippedFolderNames") ?? ""
         memoryCount = memory.count
         if !startDemoIfRequested() { restoreFolder() }
     }
@@ -119,6 +126,7 @@ final class SorterModel: ObservableObject {
                     CourseUnit(name: "Unit 4 - Mechanical", topics: "gears, forces")]),
             ]
         }
+        if let skip = demoValue("--demo-skip") { skippedFolders = [url.appendingPathComponent(skip).path] } else { skippedFolders = [] }
         if let scope = demoValue("--demo-scope") { pendingScopePath = url.appendingPathComponent(scope).path }
         root = url
         rescan()
@@ -210,12 +218,41 @@ final class SorterModel: ObservableObject {
 
     // MARK: Planning
 
-    func filesInScope() -> [IndexedFile] {
-        guard let s = scopeURL else { return [] }
+    func filesInScope() -> [IndexedFile] { scopedFiles().files }
+
+    /// Files in the selected folder (and below, if "Include subfolders" is on),
+    /// minus those inside skipped folders.
+    func scopedFiles() -> (files: [IndexedFile], hidden: Int) {
+        guard let s = scopeURL else { return ([], 0) }
         let base = s.path
-        return files.filter { file in
+        let skipper = self.skipper
+        var hidden = 0
+        let list = files.filter { file in
             let parent = file.url.deletingLastPathComponent().path
-            return includeSubfolders ? (parent == base || parent.hasPrefix(base + "/")) : parent == base
+            guard includeSubfolders ? (parent == base || parent.hasPrefix(base + "/")) : parent == base else { return false }
+            if skipper.skips(fileIn: parent, sortingFrom: base) { hidden += 1; return false }
+            return true
+        }
+        return (list, hidden)
+    }
+
+    // MARK: Skipping folders
+
+    func isSkipped(_ node: FolderNode) -> Bool {
+        guard let root else { return false }
+        return skipper.isSkipped(node.url.path, under: root.path)
+    }
+
+    func isDirectlySkipped(_ node: FolderNode) -> Bool { skipper.isDirectlySkipped(node.url.path) }
+
+    func toggleSkip(_ node: FolderNode) {
+        let path = node.url.path
+        if skippedFolders.contains(path) {
+            skippedFolders.removeAll { $0 == path }
+        } else if skipper.names.contains(node.name.lowercased()) {
+            message = "“\(node.name)” is skipped because of its name. Remove it from “Always skip folders named” in Options."
+        } else {
+            skippedFolders.append(path)
         }
     }
 
@@ -239,7 +276,9 @@ final class SorterModel: ObservableObject {
 
         var st = ScopeStats()
         var result: [PlannedMove] = []
-        for file in filesInScope() {
+        let scoped = scopedFiles()
+        st.inSkippedFolders = scoped.hidden
+        for file in scoped.files {
             st.files += 1
             if file.meta?.pinned == true { st.pinned += 1; continue }
             let stale = needsAnalysis(file)

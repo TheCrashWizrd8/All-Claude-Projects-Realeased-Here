@@ -58,6 +58,7 @@ shot 5-subfolder --demo-folder "$DEMO" --demo-scope "Term 4" --demo-subfolders -
 shot 6-course-sheet --demo-folder "$DEMO" --demo-course --demo-sheet course
 shot 6b-course-sheet-empty --demo-folder "$DEMO" --demo-sheet course
 shot 7-options-sheet --demo-folder "$DEMO" --demo-sheet options
+shot 8-skipped --demo-folder "$DEMO" --demo-subfolders --demo-skip "Downloads stuff"
 # Any crash reports
 for f in ~/Library/Logs/DiagnosticReports/*MacFileSorter* /Library/Logs/DiagnosticReports/*MacFileSorter*; do
   [ -f "$f" ] && head -120 "$f" > "$OUT/crash-$(basename "$f").txt"

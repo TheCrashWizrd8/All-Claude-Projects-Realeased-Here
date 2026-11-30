@@ -202,7 +202,11 @@ private struct ScopeScreen: View {
                     Button { sheet = .pinned } label: { Pill(symbol: "pin.fill", text: "\(s.pinned) pinned") }
                         .buttonStyle(.plain)
                 }
-                if s.skipped > 0 { Pill(symbol: "eye.slash", text: "\(s.skipped) skipped") }
+                if s.skipped > 0 { Pill(symbol: "line.3.horizontal.decrease", text: "\(s.skipped) filtered out") }
+                if s.inSkippedFolders > 0 {
+                    Pill(symbol: "eye.slash", text: "\(s.inSkippedFolders) in skipped folders")
+                        .help("Right-click a folder in the sidebar, or open Options, to change which folders are skipped")
+                }
             }
           }
           if model.mode == .subject {

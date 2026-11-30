@@ -110,3 +110,43 @@ enum Scanner {
         return build(root)
     }
 }
+
+/// Decides which folders to leave out: specific folders you picked, plus any folder with a
+/// name on your "always skip" list. Only folders *below* the one you're sorting are skipped,
+/// so you can still select a skipped folder and sort it on its own.
+struct FolderSkipper {
+    let paths: Set<String>
+    let names: Set<String>
+
+    init(paths: [String], names: String) {
+        self.paths = Set(paths)
+        self.names = Set(names.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            .filter { !$0.isEmpty })
+    }
+
+    var isEmpty: Bool { paths.isEmpty && names.isEmpty }
+
+    private func hit(_ dir: String) -> Bool {
+        paths.contains(dir) || names.contains((dir as NSString).lastPathComponent.lowercased())
+    }
+
+    /// True if any folder between `scope` (exclusive) and the file's folder (inclusive) is skipped.
+    func skips(fileIn parent: String, sortingFrom scope: String) -> Bool {
+        guard !isEmpty else { return false }
+        var dir = parent
+        while dir.hasPrefix(scope + "/") {
+            if hit(dir) { return true }
+            dir = (dir as NSString).deletingLastPathComponent
+        }
+        return false
+    }
+
+    /// For the sidebar: is this folder, or a folder above it (below `root`), skipped?
+    func isSkipped(_ folder: String, under root: String) -> Bool {
+        skips(fileIn: folder, sortingFrom: root)
+    }
+
+    /// Is this exact folder on the list (by path or by name)?
+    func isDirectlySkipped(_ folder: String) -> Bool { hit(folder) }
+}

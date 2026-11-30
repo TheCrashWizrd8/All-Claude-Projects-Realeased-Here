@@ -142,16 +142,33 @@ private struct Sidebar: View {
 }
 
 private struct FolderRow: View {
+    @EnvironmentObject private var model: SorterModel
     let node: FolderNode
     let isRoot: Bool
+
     var body: some View {
+        let skipped = !isRoot && model.isSkipped(node)
         HStack {
-            Label(node.name, systemImage: isRoot ? "folder.fill" : "folder")
+            Label(node.name, systemImage: isRoot ? "folder.fill" : (skipped ? "eye.slash" : "folder"))
                 .lineLimit(1)
             Spacer()
             Text("\(node.fileCount)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+        }
+        .opacity(skipped ? 0.45 : 1)
+        .help(skipped ? "Skipped: left out when sorting the folders above it" : "")
+        .contextMenu {
+            if !isRoot {
+                if model.isDirectlySkipped(node) {
+                    Button("Stop Skipping “\(node.name)”") { model.toggleSkip(node) }
+                } else if skipped {
+                    Text("Skipped because a folder above it is skipped")
+                } else {
+                    Button("Skip This Folder") { model.toggleSkip(node) }
+                }
+            }
+            Button("Show in Finder") { model.reveal(node.url) }
         }
     }
 }
@@ -234,6 +251,29 @@ private struct OptionsView: View {
                     Text("File labels")
                 } footer: {
                     Text("Stores the subject, unit, year and vector in a small hidden tag on the file (an extended attribute, about 1 KB). It moves with the file, so nothing is analysed twice, even after quitting. If off, labels last until you quit.")
+                }
+
+                Section {
+                    TextField("Always skip folders named", text: $model.skippedFolderNames,
+                              prompt: Text("e.g. Subs, Games"))
+                    if model.skippedFolders.isEmpty {
+                        Text("No individual folders skipped. Right-click a folder in the sidebar to skip it.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    ForEach(model.skippedFolders, id: \.self) { path in
+                        HStack {
+                            Image(systemName: "eye.slash").foregroundStyle(.secondary)
+                            Text(model.root.map { FileSorter.relativePath(of: URL(fileURLWithPath: path), to: $0) } ?? path)
+                                .lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Button("Stop Skipping") { model.skippedFolders.removeAll { $0 == path } }
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                } header: {
+                    Text("Skipped folders")
+                } footer: {
+                    Text("Files in skipped folders are left out when you analyse or sort a folder above them. You can still select a skipped folder in the sidebar and sort it on its own. Separate names with commas; matching ignores capital letters.")
                 }
 
                 Section("What to sort") {

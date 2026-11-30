@@ -152,5 +152,16 @@ let folderTree = FolderNode(url: URL(fileURLWithPath: "/x"), children: [
         FolderNode(url: URL(fileURLWithPath: "/x/English/2025"), children: [], fileCount: 1)], fileCount: 2)], fileCount: 2)
 check(Course.fromFolders(folderTree).first?.units.map(\.name) == ["Unit 1"], "import reads Subject/Unit folders (ignoring year folders)")
 
+print("Skipping folders")
+let skipper = FolderSkipper(paths: ["/r/Games"], names: " subs , Node_Modules")
+check(skipper.skips(fileIn: "/r/Games", sortingFrom: "/r"), "file directly in a skipped folder is left out")
+check(skipper.skips(fileIn: "/r/Games/Saves/x", sortingFrom: "/r"), "files deeper inside a skipped folder are left out")
+check(skipper.skips(fileIn: "/r/School/Subs", sortingFrom: "/r"), "folders skipped by name anywhere (any capitals)")
+check(skipper.skips(fileIn: "/r/a/node_modules/b", sortingFrom: "/r"), "name list handles spaces and capitals")
+check(!skipper.skips(fileIn: "/r/School", sortingFrom: "/r"), "other folders are not skipped")
+check(!skipper.skips(fileIn: "/r/Games", sortingFrom: "/r/Games"), "selecting a skipped folder still lets you sort it")
+check(!skipper.skips(fileIn: "/r/Gamesroom", sortingFrom: "/r"), "similar names are not skipped")
+check(skipper.isSkipped("/r/Games/Saves", under: "/r") && !skipper.isDirectlySkipped("/r/Games/Saves"), "sidebar knows a subfolder is skipped via its parent")
+
 print(failures == 0 ? "\nAll tests passed" : "\n\(failures) test(s) failed")
 exit(failures == 0 ? 0 : 1)
