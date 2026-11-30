@@ -1,0 +1,10 @@
+#!/bin/bash
+# Compiles the app's non-UI code together with Tests/main.swift and runs it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build
+S=MacFileSorter
+xcrun swiftc -O -o build/logic-tests \
+  $S/FileSorter.swift $S/FileIndex.swift $S/FileMetadata.swift $S/Learning.swift \
+  $S/SubjectClassifier.swift $S/TextExtractor.swift Tests/main.swift
+./build/logic-tests

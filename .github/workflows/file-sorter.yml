@@ -23,6 +23,8 @@ jobs:
           xcode-version: latest-stable
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Run logic tests
+        run: ./Tests/run-tests.sh
       - name: Build app and DMG
         run: ./build-dmg.sh
       - uses: actions/upload-artifact@v4
