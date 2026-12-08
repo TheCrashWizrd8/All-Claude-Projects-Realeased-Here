@@ -1,0 +1,6 @@
+.build/
+build/
+*.dmg
+*.zip
+latest.json
+.DS_Store

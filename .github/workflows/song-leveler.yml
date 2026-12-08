@@ -1,0 +1,53 @@
+name: Build Song Leveler DMG
+
+on:
+  push:
+    paths:
+      - "song-leveler/**"
+      - ".github/workflows/song-leveler.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: song-leveler
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: DSP checks (calibration, leveling, silence, peaks, bypass, NaN, ramps)
+        run: swift run -c release LevelerCheck
+      - name: Watchdog checks (OSC, detectors, fake M32, failover timing, OFF switch)
+        run: swift run -c release WatchdogCheck
+      - name: Library checks (file loudness, gating, cache)
+        run: swift run -c release LibraryCheck
+      - name: Build app and DMG
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./build-app.sh
+      - name: Show what was built
+        run: |
+          lipo -info "build/dmg/Song Leveler.app/Contents/MacOS/SongLeveler"
+          lipo -info "build/dmg/Song Leveler.app/Contents/MacOS/SongLevelerWatchdog"
+          codesign -dv "build/dmg/Song Leveler.app" 2>&1 | head -3
+          cat latest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SongLeveler-dmg
+          path: song-leveler/SongLeveler.dmg
+      - name: Publish as a release (direct download link)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete song-leveler-latest --yes --cleanup-tag || true
+          gh release create song-leveler-latest SongLeveler.dmg SongLeveler.zip latest.json \
+            --target "$GITHUB_SHA" \
+            --title "Song Leveler (latest build)" \
+            --notes "First install: download SongLeveler.dmg, drag Song Leveler into ~/Applications, then run: xattr -dr com.apple.quarantine ~/Applications/\"Song Leveler.app\". After that, use Settings > Updates > Check for updates (SongLeveler.zip and latest.json are used by the updater)."
