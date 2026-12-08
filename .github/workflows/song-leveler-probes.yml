@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-26]
+        os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -32,14 +32,17 @@ jobs:
         run: .build/release/UsbProbe --all || true
       - name: TapProbe --list (which apps does Core Audio know?)
         run: .build/release/TapProbe --list || true
-      - name: TapProbe --demo (tap a test tone, if any output device exists)
+      - name: TapProbe --demo on every output device (does the hang depend on the device?)
         run: |
-          OUT=$(.build/release/RouteProbe --list | awk '/^  /{sub(/^  /,""); sub(/  \(.*/,""); print; exit}')
-          echo "first output device: '${OUT}'"
-          if [ -z "$OUT" ]; then echo "No output device on this runner, so the tap chain cannot be run end to end."; exit 0; fi
-          .build/release/TapProbe --demo --output "$OUT" > tap.log 2>&1 &
-          PID=$!
-          sleep 12
-          kill -INT $PID 2>/dev/null || true
-          sleep 3
-          echo "---- tap.log ----"; cat tap.log
+          .build/release/RouteProbe --list | awk '/^  /{sub(/^  /,""); sub(/  \(.*/,""); print}' > devices.txt
+          while IFS= read -r OUT; do
+            echo "=================== tap demo -> '$OUT'"
+            .build/release/TapProbe --demo --output "$OUT" > tap.log 2>&1 &
+            PID=$!
+            sleep 14
+            kill -INT $PID 2>/dev/null || true
+            sleep 3
+            cat tap.log
+            pkill -f TapProbe 2>/dev/null || true; pkill afplay 2>/dev/null || true
+            sleep 1
+          done < devices.txt
