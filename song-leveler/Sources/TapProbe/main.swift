@@ -92,7 +92,24 @@ print("Tapping pid \(proc.pid) (\(proc.bundle)) -> \(outDev.name) channels \(off
 
 @available(macOS 14.2, *)
 func runTap(proc: AudioProc, outDev: AudioDeviceInfo, offset: Int, mute: Bool) -> Never {
+    // Report each setup stage, and say so if one never returns. A silent hang here (for example waiting on a
+    // permission prompt nobody can answer) must be detectable by the real app too.
+    var stage = "starting", stageSince = Date(), setupDone = false
+    let stageLock = NSLock()
+    func enter(_ s: String) { stageLock.lock(); stage = s; stageSince = Date(); stageLock.unlock(); print("[setup] \(s)") }
+    Thread.detachNewThread {
+        var warned = false
+        while true {
+            Thread.sleep(forTimeInterval: 0.5)
+            stageLock.lock(); let st = stage, since = Date().timeIntervalSince(stageSince), done = setupDone; stageLock.unlock()
+            if done { return }
+            if since > 5 && !warned { warned = true
+                print("RESULT: STUCK for \(Int(since)) s in '\(st)' and not returning. Probably waiting on an audio-capture permission prompt that nobody can answer. The real app needs a timeout around this step.")
+            }
+        }
+    }
     // ---- create the tap + a private aggregate device holding the tap and the output device
+    enter("creating process tap (muteBehavior: \(mute ? "mutedWhenTapped" : "unmuted"))")
     let tapDesc = CATapDescription(stereoMixdownOfProcesses: [proc.obj])
     tapDesc.uuid = UUID(); tapDesc.name = "TapProbe"; tapDesc.isPrivate = true
     tapDesc.muteBehavior = mute ? .mutedWhenTapped : .unmuted
@@ -100,6 +117,7 @@ func runTap(proc: AudioProc, outDev: AudioDeviceInfo, offset: Int, mute: Bool) -
     var st = AudioHardwareCreateProcessTap(tapDesc, &tapID)
     guard st == noErr else { print("RESULT: could not create the tap (error \(st)). On a Mac with audio capture blocked by policy this is expected."); exit(3) }
 
+    enter("creating private aggregate device (tap + \(outDev.name))")
     let aggUID = UUID().uuidString
     let aggDict: [String: Any] = [
         kAudioAggregateDeviceNameKey: "TapProbe", kAudioAggregateDeviceUIDKey: aggUID,
@@ -114,6 +132,7 @@ func runTap(proc: AudioProc, outDev: AudioDeviceInfo, offset: Int, mute: Bool) -
 
     final class Meter { var peak: Float = 0; var beats = 0 }
     let meter = Meter()
+    enter("creating audio callback")
     var ioProc: AudioDeviceIOProcID?
     let outCh = outDev.outputChannels
     st = AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggID, nil) { _, inData, _, outData, _ in
@@ -136,8 +155,11 @@ func runTap(proc: AudioProc, outDev: AudioDeviceInfo, offset: Int, mute: Bool) -
         }
     }
     guard st == noErr, let io = ioProc else { print("Could not create the audio callback (error \(st))."); exit(3) }
+    enter("starting the device")
     guard AudioDeviceStart(aggID, io) == noErr else { print("Could not start the aggregate device."); exit(3) }
     let started = Date()
+    stageLock.lock(); setupDone = true; stageLock.unlock()
+    print("[setup] running")
     print("Running. Control-C to stop (this removes the tap and restores the app's own output).\n")
 
     func cleanup() {
