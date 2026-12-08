@@ -2,6 +2,7 @@ import SwiftUI
 import AudioIO
 import LevelerCore
 import LibraryKit
+import ProPresenterKit
 import ServiceManagement
 
 @MainActor
@@ -32,6 +33,7 @@ final class LevelerModel: ObservableObject {
         engine.render = { l, r, n in p.process(left: l, right: r, frames: n) }
         engine.onError = { [weak self] m in Task { @MainActor in self?.message = m } }
         restore()
+        if ppLinkOn { setPPLink(true) }                                   // reconnect to ProPresenter if it was on
         if CommandLine.arguments.contains("--autostart") { start() }      // watchdog relaunch / launch at login
         hotkey.register { [weak self] in Task { @MainActor in self?.toggleBypass() } }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 20, repeats: true) { [weak self] _ in
@@ -155,15 +157,66 @@ final class LevelerModel: ObservableObject {
     }
     func cancelLibraryScan() { cancelScan = true }
 
-    /// Called when ProPresenter reports a cue starting (the API link is the next step). Jumps the gain to the
-    /// pre-measured value; unknown files and bypass leave the live leveler to do its normal job.
-    func cueStarted(filePath: String, name: String) {
-        guard !settings.bypass, let g = library.gainDB(forPath: filePath, target: settings.targetLUFS, maxBoost: settings.maxBoostDB, maxCut: settings.maxCutDB) else {
-            nowPlaying = "\(name) (no pre-measured gain)"; return
+    // MARK: ProPresenter link (read-only): which song just started, so its pre-measured gain can be applied at once
+
+    @Published var ppHost = UserDefaults.standard.string(forKey: "ppHost") ?? "127.0.0.1" { didSet { UserDefaults.standard.set(ppHost, forKey: "ppHost") } }
+    @Published var ppPort = UserDefaults.standard.integer(forKey: "ppPort") { didSet { UserDefaults.standard.set(ppPort, forKey: "ppPort") } }
+    @Published var ppLinkOn = UserDefaults.standard.bool(forKey: "ppLinkOn")
+    @Published var ppStatus = "Off"
+    @Published var ppVersion: String?
+    private var ppLink: ProPresenterLink?
+    private var rawLogged = 0
+
+    func setPPLink(_ on: Bool) {
+        ppLinkOn = on; UserDefaults.standard.set(on, forKey: "ppLinkOn")
+        ppLink?.stop(); ppLink = nil
+        guard on else { ppStatus = "Off"; return }
+        guard ppPort > 0 else { ppStatus = "Enter ProPresenter's API port (Settings → Network in ProPresenter)"; ppLinkOn = false; return }
+        let link = ProPresenterLink(host: ppHost, port: ppPort)
+        link.onState = { [weak self] st in Task { @MainActor in self?.ppState(st) } }
+        link.onCue = { [weak self] cue in Task { @MainActor in self?.handleCue(cue) } }
+        link.onRaw = { [weak self] raw in Task { @MainActor in
+            guard let self, self.rawLogged < 40 else { return }
+            self.rawLogged += 1; self.log.log("propresenter raw: \(raw)")          // first few messages, to see what this version sends
+        } }
+        ppLink = link; link.start()
+    }
+
+    private func ppState(_ s: ProPresenterLink.State) {
+        switch s {
+        case .stopped: ppStatus = "Off"
+        case .connecting: ppStatus = "Connecting…"
+        case .connected: ppStatus = "Connected"; log.log("propresenter: connected")
+        case .failed(let m): ppStatus = "Not connected (\(m)). Audio is unaffected; the live leveler is doing the work."
         }
-        processor.jumpGain(toDB: g)
-        nowPlaying = "\(name) (\(String(format: "%+.1f", g)) dB applied)"
-        log.log("cue \(name): pre-measured gain \(String(format: "%+.1f", g)) dB")
+    }
+
+    func testPPConnection() {
+        ppVersion = nil; ppStatus = "Testing…"
+        let h = ppHost, p = ppPort
+        Task {
+            let v = await ProPresenterLink.fetchVersion(host: h, port: p)
+            ppVersion = v
+            ppStatus = v.map { "Reached \($0)" } ?? "No answer. Check that ProPresenter's network API is on and the port is right."
+        }
+    }
+
+    /// A cue started in ProPresenter. Known file: jump to its pre-measured gain. Unknown or ambiguous: do nothing, the live leveler handles it.
+    func handleCue(_ cue: CueEvent) {
+        guard running, !settings.bypass else { nowPlaying = "\(cue.name) (leveler is bypassed or stopped)"; return }
+        switch CueResolver.resolve(cue, in: library) {
+        case .measured(let e):
+            let g = min(settings.maxBoostDB, max(-settings.maxCutDB, settings.targetLUFS - e.lufs))
+            processor.jumpGain(toDB: g)
+            nowPlaying = "\(cue.name): \(String(format: "%+.1f", g)) dB applied (measured \(String(format: "%.1f", e.lufs)) LUFS)"
+            log.log("cue \(cue.layer.rawValue) '\(cue.name)': pre-measured \(String(format: "%.1f", e.lufs)) LUFS, gain \(String(format: "%+.1f", g)) dB")
+        case .ambiguous(let n):
+            nowPlaying = "\(cue.name): \(n) different files share this name, using the live leveler"
+            log.log("cue '\(cue.name)': ambiguous (\(n) files), live leveler only")
+        case .unknown:
+            nowPlaying = "\(cue.name): not in the library, using the live leveler"
+            log.log("cue '\(cue.name)': not in library, live leveler only")
+        }
     }
 
     /// Starts the separate failover watchdog (detached, so quitting this app doesn't stop it).

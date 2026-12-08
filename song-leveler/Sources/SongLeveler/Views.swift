@@ -27,6 +27,7 @@ struct MainView: View {
                     MeterRow(label: "Limiter", value: -m.meters.limiterReductionDB, range: -12...0)
                 }.padding(4)
             }
+            if let n = m.nowPlaying { Text("♪ \(n)").font(.callout).frame(maxWidth: .infinity, alignment: .leading) }
             GroupBox("Leveler") {
                 Form {
                     Slider(value: $m.settings.targetLUFS, in: -30...(-10), step: 0.5) { Text("Target \(m.settings.targetLUFS, specifier: "%.1f") LUFS") }
@@ -131,6 +132,14 @@ struct LibrarySection: View {
             }
             if !m.scanText.isEmpty { Text(m.scanText).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
             if let n = m.nowPlaying { Text("Now playing: \(n)").font(.caption) }
+            Divider()
+            Toggle("Follow ProPresenter", isOn: Binding(get: { m.ppLinkOn }, set: { m.setPPLink($0) }))
+            HStack {
+                TextField("Host", text: $m.ppHost)
+                TextField("API port", value: $m.ppPort, format: .number.grouping(.never))
+                Button("Test") { m.testPPConnection() }
+            }
+            Text(m.ppStatus).font(.caption).foregroundStyle(.secondary).lineLimit(3)
         }
     }
 }

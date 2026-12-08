@@ -27,6 +27,8 @@ jobs:
         run: swift run -c release WatchdogCheck
       - name: Library checks (file loudness, gating, cache)
         run: swift run -c release LibraryCheck
+      - name: ProPresenter link checks (stream parsing, cue tracking, name matching, fake-server link)
+        run: swift run -c release ProPresenterCheck
       - name: Build app and DMG
         env:
           BUILD_NUMBER: ${{ github.run_number }}

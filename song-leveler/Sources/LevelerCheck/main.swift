@@ -101,5 +101,29 @@ _ = run(tp, sine(1, dB: -23))
 let g1 = tp.meters.gainDB
 check("Target change slews", abs(g1 - g0) <= 3.3, "gain moved \(String(format: "%.2f", g1 - g0)) dB in 1 s at Medium (3 dB/s)")
 
+// 9. Phase 2: a pre-measured gain puts the next song on target from its first second.
+func firstSecond(jump: Bool) -> Double {
+    let pp = LevelerProcessor(sampleRate: sr); pp.settings.bypass = false
+    var input = sine(30, dB: -8 - 3)                                      // loud song, settles near -10 dB gain
+    input += [Float](repeating: 0, count: Int(3 * sr))                    // gap
+    let songStart = input.count
+    input += sine(10, dB: -23)                                            // quiet song: a -23 dBFS stereo sine measures -23 LUFS
+    var l = input, r = input
+    var out = [Float](); out.reserveCapacity(l.count)
+    l.withUnsafeMutableBufferPointer { lp in r.withUnsafeMutableBufferPointer { rp in
+        var i = 0
+        while i < lp.count {
+            if jump && i >= songStart - 4800 && i < songStart - 4800 + 128 { pp.jumpGain(toDB: pp.settings.targetLUFS - (-23)) }   // cue arrives 100 ms before audio
+            let n = min(128, lp.count - i)
+            pp.process(left: lp.baseAddress! + i, right: rp.baseAddress! + i, frames: n)
+            out += UnsafeBufferPointer(start: lp.baseAddress! + i, count: n); i += n
+        }
+    } }
+    return lufs(out, from: Double(songStart) / sr + 0.4, to: Double(songStart) / sr + 1.4)     // loudness of seconds 0.4 to 1.4
+}
+let withJump = firstSecond(jump: true), withoutJump = firstSecond(jump: false)
+check("Phase 2: pre-measured gain lands within +/-1 LU in the first second", abs(withJump - (-18)) <= 1.0,
+      String(format: "%.2f LUFS with the jump (target -18); %.2f without it", withJump, withoutJump))
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

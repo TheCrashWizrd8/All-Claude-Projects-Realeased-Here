@@ -57,6 +57,8 @@ public final class LevelerProcessor {
     private var wasSilent = true
     private var peakIn: Float = 0, peakOut: Float = 0
     private var peakDecay = 0
+    private var pendingJumpDB = Double.nan       // set from any thread, applied on the audio thread at the next buffer
+    private var suppressSeconds = 0.0            // after a pre-measured jump: ignore the (stale) live measurement for this long
     private var inTrimNow: Float = 1, outTrimNow: Float = 1       // ramped so a trim change never jumps
     public private(set) var sanitised = 0                          // count of non-finite input samples replaced
 
@@ -73,6 +75,7 @@ public final class LevelerProcessor {
     /// In-place processing of a stereo buffer. Audio-thread safe.
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
         let s = settings
+        applyPendingJump(s)
         let inTrimTarget = Float(pow(10.0, s.inputTrimDB / 20)), outTrimTarget = Float(pow(10.0, s.outputTrimDB / 20))
         let trimCoef = Float(1 - exp(-1 / (sr * 0.03)))            // ~100 ms to settle
         limiter.ceilingDB = s.limiterCeilingDB
@@ -136,7 +139,11 @@ public final class LevelerProcessor {
             silentSeconds = 0
         }
         wasSilent = silent
-        if silent { slew(to: gainDB, rate: 0, dt: dt); return }        // gate: freeze gain, never boost silence
+        if silent {
+            if suppressSeconds <= 0 { slew(to: gainDB, rate: 0, dt: dt) }      // gate: freeze gain, never boost silence
+            return
+        }
+        if suppressSeconds > 0 { suppressSeconds -= dt; return }           // pre-measured gain applied: let the new song's own window fill first
 
         let loudness = meter.shortTermLUFS
         guard loudness > -119 else { return }
@@ -155,9 +162,19 @@ public final class LevelerProcessor {
         rateDBPerSample = rate / sr
     }
 
-    /// Instantly apply a pre-measured gain (phase 2 hook).
-    public func jumpGain(toDB db: Double) {
-        let v = min(settings.maxBoostDB, max(-settings.maxCutDB, db))
-        gainDB = v; targetGainDB = v
+    /// Apply a pre-measured gain for a song that is about to play (phase 2). Safe from any thread: the audio thread
+    /// picks it up at the next buffer, ramps there quickly (no click), forgets the previous song's loudness, and for
+    /// the next 3 s of actual audio lets the pre-measured value stand before the live leveler resumes small corrections.
+    public func jumpGain(toDB db: Double) { pendingJumpDB = db }
+
+    private func applyPendingJump(_ s: LevelerSettings) {
+        let v = pendingJumpDB
+        guard !v.isNaN else { return }
+        pendingJumpDB = .nan
+        let g = min(s.maxBoostDB, max(-s.maxCutDB, v))
+        meter.clearHistory()
+        targetGainDB = g; rateDBPerSample = 120 / sr          // reaches +/-9 dB in about 75 ms
+        fastRemaining = 0; suppressSeconds = 3.0; silentSeconds = 0
+        meters.songCount += 1
     }
 }

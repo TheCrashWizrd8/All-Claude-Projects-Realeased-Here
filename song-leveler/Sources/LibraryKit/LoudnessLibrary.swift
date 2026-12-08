@@ -46,6 +46,17 @@ public final class LoudnessLibrary {
         return byPath[URL(fileURLWithPath: path).standardizedFileURL.path]
     }
 
+    /// Entries whose file name (with or without extension) equals `name`, ignoring case, spaces at the ends and Unicode form.
+    public func entries(matchingName name: String) -> [LibraryEntry] {
+        func norm(_ s: String) -> String { s.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespaces).lowercased() }
+        let want = norm(name)
+        lock.lock(); defer { lock.unlock() }
+        return byPath.values.filter {
+            let file = URL(fileURLWithPath: $0.path)
+            return norm(file.lastPathComponent) == want || norm(file.deletingPathExtension().lastPathComponent) == want
+        }
+    }
+
     /// Gain to apply so the file lands on `target`, limited to the leveler's boost/cut range. nil if the file is unknown.
     public func gainDB(forPath path: String, target: Double, maxBoost: Double, maxCut: Double) -> Double? {
         guard let e = entry(forPath: path) else { return nil }

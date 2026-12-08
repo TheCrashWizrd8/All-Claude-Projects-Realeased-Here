@@ -17,6 +17,7 @@ After that, use **Settings → Updates → Check for updates**; it downloads the
 | `SongLeveler` | The leveler: BlackHole in, K-weighted loudness (BS.1770), slow stereo-linked gain rider, true-peak limiter, interface out. Starts in bypass. |
 | `SongLevelerWatchdog` | Separate process with an **ON/OFF switch (off by default, fully inert when off)**. When on, it watches the app's heartbeat, takes over playback within 50 ms and switches the M32 to a backup pair over OSC. |
 | Library scanner | Pre-measures the loudness of your song files (cached per file) so each song can start at the right gain. |
+| ProPresenter link | Read-only. Follows ProPresenter's network API (7.9+); when a song starts it applies that file's pre-measured gain at once. If the link or the file is unknown, the live leveler does the work and audio is never interrupted. |
 
 ## Checks
 
@@ -24,9 +25,10 @@ After that, use **Settings → Updates → Check for updates**; it downloads the
 swift run -c release LevelerCheck     # DSP: calibration, leveling, silence, peaks, bypass, NaN, ramps
 swift run -c release WatchdogCheck    # OSC, detectors, fake M32, standby timing, OFF switch
 swift run -c release LibraryCheck     # file loudness, gating, cache
+swift run -c release ProPresenterCheck # API stream parsing, cue tracking, name matching, fake-server link
 ./build-app.sh                        # builds the .app, .dmg, .zip and latest.json
 ```
 
 ## Not verified yet
 
-Nothing here has run against a real M32, audio interface or ProPresenter. The M32 meter blob layout, multi-device clocking, and the ProPresenter API endpoint for "current cue" are the known open items.
+Nothing here has run against a real M32, audio interface or ProPresenter. The M32 meter blob layout, multi-device clocking, and whether your ProPresenter version reports the file's path (otherwise songs are matched by name) are the known open items. With *Follow ProPresenter* on, the first messages it sends are written to `~/Library/Logs/SongLeveler/app.log` so this can be confirmed on the real machine.
