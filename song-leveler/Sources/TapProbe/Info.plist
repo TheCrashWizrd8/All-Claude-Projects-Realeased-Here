@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.songleveler.tapprobe</string>
+  <key>CFBundleName</key><string>TapProbe</string>
+  <key>NSAudioCaptureUsageDescription</key><string>TapProbe tests whether Song Leveler can capture ProPresenter's audio without a virtual audio driver.</string>
+</dict></plist>

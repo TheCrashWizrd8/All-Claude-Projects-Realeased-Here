@@ -8,7 +8,7 @@ BUILD="${BUILD_NUMBER:-1}"
 VERSION="1.${BUILD}"
 REPO="TheCrashWizrd8/All-Claude-Projects-Realeased-Here"
 
-rm -rf build SongLeveler.dmg SongLeveler.zip latest.json
+rm -rf build SongLeveler.dmg SongLeveler.zip SongLevelerProbes.zip latest.json
 echo "Building…"
 if xcodebuild -version >/dev/null 2>&1; then
   ARCHS=(--arch arm64 --arch x86_64)
@@ -18,6 +18,7 @@ else
 fi
 swift build -c release --product SongLeveler ${ARCHS[@]+"${ARCHS[@]}"}
 swift build -c release --product SongLevelerWatchdog ${ARCHS[@]+"${ARCHS[@]}"}
+for probe in RouteProbe UsbProbe TapProbe; do swift build -c release --product $probe ${ARCHS[@]+"${ARCHS[@]}"}; done
 BIN="$(swift build -c release ${ARCHS[@]+"${ARCHS[@]}"} --show-bin-path)"
 
 APP="build/dmg/Song Leveler.app"
@@ -44,6 +45,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || echo "warning: ad-hoc signing failed"
+
+# Feasibility probes (docs/spike.md): ad-hoc signed command-line tools in one zip
+mkdir -p build/probes/SongLevelerProbes
+for probe in RouteProbe UsbProbe TapProbe; do cp "$BIN/$probe" build/probes/SongLevelerProbes/; codesign --force --sign - "build/probes/SongLevelerProbes/$probe" >/dev/null 2>&1 || true; done
+cp docs/spike.md build/probes/SongLevelerProbes/README.md
+(cd build/probes && ditto -c -k --norsrc --noextattr --noacl --keepParent SongLevelerProbes ../../SongLevelerProbes.zip)
 
 echo "Packaging…"
 ln -s /Applications build/dmg/Applications

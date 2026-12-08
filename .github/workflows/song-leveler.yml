@@ -49,7 +49,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete song-leveler-latest --yes --cleanup-tag || true
-          gh release create song-leveler-latest SongLeveler.dmg SongLeveler.zip latest.json \
+          gh release create song-leveler-latest SongLeveler.dmg SongLeveler.zip SongLevelerProbes.zip latest.json \
             --target "$GITHUB_SHA" \
             --title "Song Leveler (latest build)" \
             --notes "First install: download SongLeveler.dmg, drag Song Leveler into ~/Applications, then run: xattr -dr com.apple.quarantine ~/Applications/\"Song Leveler.app\". After that, use Settings > Updates > Check for updates (SongLeveler.zip and latest.json are used by the updater)."

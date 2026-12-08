@@ -19,6 +19,10 @@ After that, use **Settings → Updates → Check for updates**; it downloads the
 | Library scanner | Pre-measures the loudness of your song files (cached per file) so each song can start at the right gain. |
 | ProPresenter link | Read-only. Follows ProPresenter's network API (7.9+); when a song starts it applies that file's pre-measured gain at once. If the link or the file is unknown, the live leveler does the work and audio is never interrupted. |
 
+## Feasibility probes
+
+`SongLevelerProbes.zip` in the release holds three small tools (tone per output pair, read-only USB look, process-tap test) for the Focusrite and capture spike. See [docs/spike.md](docs/spike.md).
+
 ## Checks
 
 ```bash
