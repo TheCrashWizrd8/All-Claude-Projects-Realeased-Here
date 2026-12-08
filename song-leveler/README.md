@@ -23,6 +23,15 @@ After that, use **Settings → Updates → Check for updates**; it downloads the
 
 `SongLevelerProbes.zip` in the release holds three small tools (tone per output pair, read-only USB look, process-tap test) for the Focusrite and capture spike. See [docs/spike.md](docs/spike.md).
 
+## Reviewing the UI without a screen
+
+Both apps accept `--snapshot <folder>`: they render their windows (light and dark) to PNG files and quit.
+
+```bash
+SongLeveler --snapshot /tmp/shots
+SongLevelerWatchdog --snapshot /tmp/shots
+```
+
 ## Checks
 
 ```bash

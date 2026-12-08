@@ -11,7 +11,7 @@ let package = Package(
         .target(name: "CShim"),
         .target(name: "LevelerCore"),
         .target(name: "AudioIO", dependencies: ["CShim"]),
-        .executableTarget(name: "SongLeveler", dependencies: ["LevelerCore", "AudioIO", "CShim", "LibraryKit", "ProPresenterKit"]),
+        .executableTarget(name: "SongLeveler", dependencies: ["LevelerCore", "AudioIO", "CShim", "LibraryKit", "ProPresenterKit", "WatchdogKit"]),
         .target(name: "LibraryKit", dependencies: ["LevelerCore"]),
         .executableTarget(name: "LibraryCheck", dependencies: ["LibraryKit", "LevelerCore"]),
         .target(name: "ProPresenterKit", dependencies: ["LibraryKit"]),

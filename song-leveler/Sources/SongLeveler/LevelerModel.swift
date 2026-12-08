@@ -3,6 +3,7 @@ import AudioIO
 import LevelerCore
 import LibraryKit
 import ProPresenterKit
+import WatchdogKit
 import ServiceManagement
 
 @MainActor
@@ -19,6 +20,11 @@ final class LevelerModel: ObservableObject {
     @Published var meters = LevelerMeters()
     @Published var settings = LevelerSettings() { didSet { processor.settings = settings; save() } }
     @Published var presets: [Preset] = PresetStore.load()
+    // Mixer (M32) settings, shared with the watchdog
+    @Published var m32IP = SharedConfig.string("m32IP", "192.168.1.50") { didSet { SharedConfig.defaults.set(m32IP, forKey: "m32IP") } }
+    @Published var m32Main = SharedConfig.string("mainChannels", "3,4") { didSet { SharedConfig.defaults.set(m32Main, forKey: "mainChannels") } }
+    @Published var m32Backup = SharedConfig.string("backupChannels", "5,6") { didSet { SharedConfig.defaults.set(m32Backup, forKey: "backupChannels") } }
+    @Published var m32Status = ""
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     private var timer: Timer?
     private var wantRunning = false                  // the operator's intent; the supervisor restarts toward this
@@ -44,7 +50,7 @@ final class LevelerModel: ObservableObject {
     }
 
     private func tick() {
-        meters = processor.meters
+        meters = running ? processor.meters : LevelerMeters()      // nothing stale on screen once stopped
         if meters.songCount != lastSongCount {
             lastSongCount = meters.songCount
             log.log("new song detected (#\(lastSongCount)), gain \(String(format: "%+.1f", meters.gainDB)) dB")
@@ -76,11 +82,16 @@ final class LevelerModel: ObservableObject {
         devices = AudioDevices.all()
         if inputID == nil { inputID = devices.first { $0.name.contains("BlackHole") && $0.inputChannels >= 2 }?.id }
         if outputID == nil { outputID = devices.first { $0.outputChannels >= 2 && !$0.name.contains("BlackHole") }?.id }
+        if inputs.isEmpty { message = "No input device found. Install BlackHole 2ch (or choose another input in Settings → Audio)." }
     }
 
     // Saved between launches so a restart (crash recovery, return from failover) comes back as it was.
     private let d = UserDefaults.standard
     private func save() {
+        // the watchdog uses the same devices, so it follows whatever is chosen here
+        if let n = inputs.first(where: { $0.id == inputID })?.name { SharedConfig.defaults.set(n, forKey: "inputName") }
+        if let n = outputs.first(where: { $0.id == outputID })?.name { SharedConfig.defaults.set(n, forKey: "outputName") }
+        SharedConfig.defaults.set(outputChannelOffset, forKey: "outputOffset")
         d.set(inputs.first { $0.id == inputID }?.uid, forKey: "inputUID"); d.set(outputs.first { $0.id == outputID }?.uid, forKey: "outputUID")
         d.set(outputChannelOffset, forKey: "offset"); d.set(Int(bufferFrames), forKey: "buffer")
         d.set(settings.bypass, forKey: "bypass"); d.set(settings.targetLUFS, forKey: "target")
@@ -121,7 +132,28 @@ final class LevelerModel: ObservableObject {
     /// Clean stop before an in-place update: marks the stream as stopped on purpose so the watchdog does not fail over.
     func stopForUpdate() { wantRunning = false; engine.stop(); running = false; log.log("stopping for update") }
 
-    func stop() { wantRunning = false; engine.stop(); running = false; log.log("stopped by operator") }
+    func stop() { wantRunning = false; engine.stop(); running = false; nowPlaying = nil; meters = LevelerMeters(); log.log("stopped by operator") }
+
+    /// Read-only: asks the desk for /info and waits for a reply. Never sends a mute or unmute.
+    func testM32() {
+        if let problem = SharedConfig.validate(ip: m32IP, main: m32Main, backup: m32Backup) { m32Status = problem; return }
+        m32Status = "Testing…"
+        let ip = m32IP.trimmingCharacters(in: .whitespaces)
+        DispatchQueue.global().async {
+            let c = M32Client(host: ip)
+            c.writesEnabled = false
+            guard c.open() else { Task { @MainActor in self.m32Status = "Could not open a network connection to \(ip)." }; return }
+            let start = Date()
+            c.send(OSCMessage("/info"))
+            var ok = false
+            while Date().timeIntervalSince(start) < 2.5 { if c.linkUp { ok = true; break }; Thread.sleep(forTimeInterval: 0.05) }
+            c.close()
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            Task { @MainActor in self.m32Status = ok ? "M32 answered at \(ip) in \(ms) ms." : "No answer from \(ip). Check the IP address, the network cable, and that the Mac is on the M32's network." }
+        }
+    }
+
+    var m32Problem: String? { SharedConfig.validate(ip: m32IP, main: m32Main, backup: m32Backup) }
 
     // MARK: ProPresenter library (phase 2): pre-measured loudness per file
 
@@ -252,6 +284,19 @@ final class LevelerModel: ObservableObject {
         a.informativeText = "Audio to the M32 stops (the watchdog will take over playback)."
         a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Quit")
         if a.runModal() == .alertSecondButtonReturn { engine.stop(); NSApp.terminate(nil) }
+    }
+
+    /// A real (non-template) image, so the menu bar shows the status colour instead of the system's monochrome tint.
+    var menuIcon: NSImage {
+        let c: NSColor = !running ? .systemRed : (settings.bypass || meters.silent ? .systemOrange : .systemGreen)
+        let img = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { r in
+            c.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 2, dy: 2)).fill()
+            NSColor.white.withAlphaComponent(0.9).setFill()
+            for (i, h) in [4.0, 8.0, 5.0].enumerated() { NSBezierPath(roundedRect: NSRect(x: 5.0 + Double(i) * 2.5, y: 8.0 - h / 2, width: 1.4, height: h), xRadius: 0.7, yRadius: 0.7).fill() }
+            return true
+        }
+        img.isTemplate = false
+        return img
     }
 
     var statusColor: Color {

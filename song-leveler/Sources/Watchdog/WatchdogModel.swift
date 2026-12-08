@@ -7,14 +7,14 @@ import WatchdogKit
 
 @MainActor
 final class WatchdogModel: ObservableObject {
-    @AppStorage("m32IP") var m32IP = "192.168.1.50"
-    @AppStorage("mainChannels") var mainChannels = "3,4"
-    @AppStorage("backupChannels") var backupChannels = "5,6"
-    @AppStorage("inputName") var inputName = "BlackHole 2ch"
-    @AppStorage("outputName") var outputName = ""
-    @AppStorage("outputOffset") var outputOffset = 0
-    @AppStorage("appPath") var appPath = ""
-    @AppStorage("armed") var armedSetting = false      // remembered across launches; defaults to OFF
+    @AppStorage("m32IP", store: SharedConfig.defaults) var m32IP = "192.168.1.50"
+    @AppStorage("mainChannels", store: SharedConfig.defaults) var mainChannels = "3,4"
+    @AppStorage("backupChannels", store: SharedConfig.defaults) var backupChannels = "5,6"
+    @AppStorage("inputName", store: SharedConfig.defaults) var inputName = "BlackHole 2ch"
+    @AppStorage("outputName", store: SharedConfig.defaults) var outputName = ""
+    @AppStorage("outputOffset", store: SharedConfig.defaults) var outputOffset = 0
+    @AppStorage("appPath", store: SharedConfig.defaults) var appPath = ""
+    @AppStorage("armed", store: SharedConfig.defaults) var armedSetting = false      // remembered across launches; defaults to OFF
     @Published var armed = false
 
     @Published var heartbeatOK = false
@@ -38,8 +38,8 @@ final class WatchdogModel: ObservableObject {
         return d.appendingPathComponent("watchdog.log")
     }()
 
-    private var mainList: [Int] { mainChannels.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) } }
-    private var backupList: [Int] { backupChannels.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) } }
+    private var mainList: [Int] { SharedConfig.channelPair(mainChannels) ?? [] }
+    private var backupList: [Int] { SharedConfig.channelPair(backupChannels) ?? [] }
 
     func autostartIfWasOn() { if armedSetting { setArmed(true) } }
 
@@ -74,6 +74,9 @@ final class WatchdogModel: ObservableObject {
 
     private func arm() {
         guard !watching else { return }
+        if let problem = SharedConfig.validate(ip: m32IP, main: mainChannels, backup: backupChannels) {
+            status = "Can't turn on: \(problem)"; note("refused to arm: \(problem)"); armed = false; return
+        }
         start()
         if watching { armed = true; armedSetting = true; client?.writesEnabled = true; cs_flag_store(standby.armedFlag, 1); note("watchdog switched ON") }
     }

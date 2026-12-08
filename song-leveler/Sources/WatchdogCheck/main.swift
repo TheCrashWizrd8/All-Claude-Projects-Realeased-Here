@@ -147,4 +147,11 @@ do {
     client.writesEnabled = true
 }
 
+// Shared config validation: a wrong value here would mute the wrong desk channels.
+check("Config: normal values accepted", SharedConfig.validate(ip: "192.168.1.50", main: "3,4", backup: "5,6") == nil)
+check("Config: friendly channel formats", SharedConfig.channelPair("3 and 4") == [3, 4] && SharedConfig.channelPair("5-6") == [5, 6] && SharedConfig.channelPair(" 7 , 8 ") == [7, 8])
+check("Config: bad IP refused", SharedConfig.validate(ip: "192.168.1", main: "3,4", backup: "5,6") != nil && SharedConfig.validate(ip: "m32.local", main: "3,4", backup: "5,6") != nil && SharedConfig.validate(ip: "", main: "3,4", backup: "5,6") != nil)
+check("Config: bad channels refused", ["0,4", "3", "3,3", "3,4,5", "33,34", "a,b", ""].allSatisfy { SharedConfig.validate(ip: "10.0.0.2", main: $0, backup: "5,6") != nil })
+check("Config: overlapping pairs refused", SharedConfig.validate(ip: "10.0.0.2", main: "3,4", backup: "4,5") != nil)
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED"); exit(failures == 0 ? 0 : 1)
