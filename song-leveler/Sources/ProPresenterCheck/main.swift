@@ -98,7 +98,9 @@ final class FakePP {
             while (req.components(separatedBy: "\r\n\r\n").dropFirst().joined().utf8.count) < want { let n = read(fd, &buf, buf.count); if n <= 0 { break }; req += String(decoding: buf[0..<n], as: UTF8.self) }
         }
         let line = req.components(separatedBy: "\r\n").first ?? ""
-        lock.lock(); requests.append(line); lastBody = req.components(separatedBy: "\r\n\r\n").dropFirst().joined(); lock.unlock()
+        lock.lock(); requests.append(line)
+        if line.hasPrefix("POST") { lastBody = req.components(separatedBy: "\r\n\r\n").dropFirst().joined() }      // only the subscribe request; the health check's GETs must not overwrite it
+        lock.unlock()
         if line.hasPrefix("GET /v1/version") {
             let body = "{\"name\":\"ProPresenter\",\"major_version\":7,\"minor_version\":16,\"patch_version\":2}"
             write(fd, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"); close(fd)
@@ -137,6 +139,7 @@ link.onRaw = { box.l.lock(); box.raw.append($0); box.l.unlock() }
 link.start()
 let connected = waitFor(5) { fake.streamCount == 1 && box.states.contains(.connected) }
 check("Link connects and subscribes", connected, "states: \(box.states)")
+_ = waitFor(3) { !fake.lastBody.isEmpty }
 let body = fake.lastBody.replacingOccurrences(of: "\\/", with: "/")
 check("Subscription asks for the three transport layers", ProPresenterLink.endpoints.allSatisfy { body.contains($0) }, body)
 fake.push(update("transport/audio/current", ["is_playing": true, "name": "Oceans", "duration": 301.5]))
