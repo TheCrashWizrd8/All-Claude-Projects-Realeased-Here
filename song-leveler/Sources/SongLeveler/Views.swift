@@ -2,68 +2,6 @@ import SwiftUI
 import AudioIO
 import LevelerCore
 
-// MARK: main window
-
-struct MainView: View {
-    @EnvironmentObject var m: LevelerModel
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 16) {
-                Circle().fill(m.statusColor).frame(width: 52, height: 52)
-                    .accessibilityLabel("Status: \(m.statusText)")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(m.statusText).font(.largeTitle.bold())
-                    if let n = m.nowPlaying { Text("♪ \(n)").font(.callout).foregroundStyle(.secondary).lineLimit(2) }
-                }
-                Spacer()
-                Button(m.running ? "Stop" : "Start") { m.running ? m.stop() : m.start() }
-                    .controlSize(.large)
-                Button(m.settings.bypass ? "Enable leveler" : "Bypass") { m.toggleBypass() }
-                    .keyboardShortcut("b", modifiers: [])
-                    .controlSize(.large).buttonStyle(.borderedProminent).tint(m.settings.bypass ? .green : .orange)
-            }
-
-            // Problems are shown whether or not audio is running (device missing, wrong sample rate, start failed...).
-            if let msg = m.message {
-                Label(msg, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let problem = m.m32Problem {
-                Label("Failover not ready: \(problem) Fix it in Settings → Mixer & failover.", systemImage: "info.circle")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-
-            GroupBox("Meters") {
-                VStack(spacing: 8) {
-                    MeterRow(label: "Input peak", value: Double(m.meters.inputPeak).dB, range: -60...0, text: dBText(Double(m.meters.inputPeak).dB))
-                    MeterRow(label: "Output peak", value: Double(m.meters.outputPeak).dB, range: -60...0, text: dBText(Double(m.meters.outputPeak).dB))
-                    MeterRow(label: "Short-term LUFS", value: m.meters.shortTermLUFS, range: -50...(-5), target: m.settings.targetLUFS, text: dBText(m.meters.shortTermLUFS))
-                    MeterRow(label: "Gain applied", value: m.meters.gainDB, range: -12...9, centered: true, text: String(format: "%+.1f dB", m.meters.gainDB))
-                    // Limiter: the bar grows as it reduces, so an idle limiter is an empty bar.
-                    MeterRow(label: "Limiter reduction", value: m.meters.limiterReductionDB, range: 0...12, text: m.meters.limiterReductionDB < 0.05 ? "idle" : String(format: "−%.1f dB", m.meters.limiterReductionDB))
-                }.padding(4)
-            }
-
-            GroupBox("Leveler") {
-                VStack(alignment: .leading, spacing: 12) {
-                    LabeledSlider(title: "Target loudness", value: $m.settings.targetLUFS, range: -30...(-10), step: 0.5, text: String(format: "%.1f LUFS", m.settings.targetLUFS))
-                    HStack {
-                        Text("Speed").frame(width: 130, alignment: .leading)
-                        Picker("Speed", selection: $m.settings.speed) { ForEach(SpeedPreset.allCases) { Text($0.rawValue).tag($0) } }
-                            .pickerStyle(.segmented).labelsHidden()
-                    }
-                    LabeledSlider(title: "Maximum boost", value: $m.settings.maxBoostDB, range: 0...18, step: 1, text: "+\(Int(m.settings.maxBoostDB)) dB")
-                    LabeledSlider(title: "Maximum cut", value: $m.settings.maxCutDB, range: 0...24, step: 1, text: "−\(Int(m.settings.maxCutDB)) dB")
-                }.padding(4)
-            }
-            Spacer(minLength: 0)
-        }.padding(20)
-    }
-
-    private func dBText(_ v: Double) -> String { v <= -119 ? "—" : String(format: "%.1f", v) }
-}
-
 extension Double { var dB: Double { self > 1e-6 ? 20 * log10(self) : -120 } }
 
 struct LabeledSlider: View {
@@ -72,12 +10,14 @@ struct LabeledSlider: View {
     let range: ClosedRange<Double>
     let step: Double
     let text: String
+    var labelWidth: CGFloat = 130
+    var valueWidth: CGFloat = 84
     var body: some View {
         HStack {
-            Text(title).frame(width: 130, alignment: .leading)
+            Text(title).frame(width: labelWidth, alignment: .leading)
             Slider(value: $value, in: range).accessibilityLabel(title)          // continuous drag; the value is rounded below
                 .onChange(of: value) { v in let r = (v / step).rounded() * step; if r != v { value = r } }
-            Text(text).monospacedDigit().frame(width: 84, alignment: .trailing)
+            Text(text).monospacedDigit().frame(width: valueWidth, alignment: .trailing)
         }
     }
 }
@@ -115,9 +55,10 @@ struct SettingsView: View {
             SafetyTab().tabItem { Label("Leveler", systemImage: "slider.horizontal.3") }
             ProPresenterTab().tabItem { Label("ProPresenter", systemImage: "music.note.list") }
             MixerTab().tabItem { Label("Mixer & failover", systemImage: "shield.lefthalf.filled") }
+            TestsTab(d: m.diagnostics).tabItem { Label("Setup & tests", systemImage: "checkmark.seal") }
             GeneralTab().tabItem { Label("General", systemImage: "gearshape") }
         }
-        .frame(width: 600, height: 470)
+        .frame(width: 660, height: 520)
     }
 }
 

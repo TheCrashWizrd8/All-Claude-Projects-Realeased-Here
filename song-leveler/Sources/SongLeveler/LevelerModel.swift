@@ -10,6 +10,7 @@ import ServiceManagement
 final class LevelerModel: ObservableObject {
     let engine = AudioEngine(heartbeatName: "/songleveler.heartbeat")
     let processor = LevelerProcessor(sampleRate: 48_000)
+    let diagnostics = DiagnosticsModel()
     @Published var devices: [AudioDeviceInfo] = []
     @Published var inputID: AudioDeviceInfo.ID?
     @Published var outputID: AudioDeviceInfo.ID?

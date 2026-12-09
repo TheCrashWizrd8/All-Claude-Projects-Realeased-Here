@@ -1,3 +1,5 @@
+> **Update:** these three tests are now built into the app (Settings → Setup & tests). The command-line tools below still work and remain available for troubleshooting.
+
 # Focusrite and capture feasibility spike (M0): run guide
 
 Three small command-line probes answer the open questions in the brief before the rest is built on them.

@@ -37,17 +37,18 @@ enum Snapshot {
             try? await Task.sleep(nanoseconds: 800_000_000)
             for dark in [false, true] {
                 model.running = false; model.message = nil; model.settings.bypass = true; model.meters = LevelerMeters(); model.nowPlaying = nil
-                render(MainView().environmentObject(model).frame(width: 600, height: 560), name: "main-stopped", dark: dark, to: dir)
+                render(MainView().environmentObject(model).frame(width: 940, height: 640), name: "main-stopped", dark: dark, to: dir)
                 var s = LevelerMeters(); s.inputPeak = 0.35; s.outputPeak = 0.3; s.shortTermLUFS = -18.4; s.gainDB = -3.2; s.limiterReductionDB = 0.8; s.silent = false
                 model.meters = s; model.running = true; model.settings.bypass = false; model.nowPlaying = "Reckless Love: -3.2 dB applied (measured -14.8 LUFS)"
-                render(MainView().environmentObject(model).frame(width: 600, height: 560), name: "main-running", dark: dark, to: dir)
+                render(MainView().environmentObject(model).frame(width: 940, height: 640), name: "main-running", dark: dark, to: dir)
                 model.message = "Sample rate is not 48 kHz (in 44100, out 48000). Fix it in Audio MIDI Setup."
-                render(MainView().environmentObject(model).frame(width: 600, height: 560), name: "main-warning", dark: dark, to: dir)
-                let f = CGSize(width: 600, height: 430)
+                render(MainView().environmentObject(model).frame(width: 940, height: 640), name: "main-warning", dark: dark, to: dir)
+                let f = CGSize(width: 660, height: 480)
                 render(AudioTab().environmentObject(model), name: "settings-audio", size: f, dark: dark, to: dir)
                 render(SafetyTab().environmentObject(model), name: "settings-leveler", size: f, dark: dark, to: dir)
                 render(ProPresenterTab().environmentObject(model), name: "settings-propresenter", size: f, dark: dark, to: dir)
                 render(MixerTab().environmentObject(model), name: "settings-mixer", size: f, dark: dark, to: dir)
+                render(TestsTab(d: model.diagnostics).environmentObject(model), name: "settings-tests", size: f, dark: dark, to: dir)
                 render(GeneralTab().environmentObject(model), name: "settings-general", size: f, dark: dark, to: dir)
                 render(MenuBarView().environmentObject(model).padding().frame(width: 260), name: "menubar", dark: dark, to: dir)
             }
