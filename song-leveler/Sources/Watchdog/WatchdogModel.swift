@@ -89,7 +89,12 @@ final class WatchdogModel: ObservableObject {
         let sb = standby
         engine.render = { l, r, n in sb.process(l, r, n) }
         do { try engine.start(input: i, output: o, outputChannelOffset: outputOffset, bufferFrames: 128); streamReady = true }
-        catch { status = error.localizedDescription; note("stream failed: \(error)"); return }
+        catch {
+            status = error.localizedDescription; note("stream failed: \(error)")
+            // direct capture can't start until ProPresenter has played audio: keep trying so the watchdog is never left off by accident
+            if i.uid.hasPrefix(AudioDevices.tapUIDPrefix) { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.start() } }
+            return
+        }
         let c = M32Client(host: m32IP)
         c.writesEnabled = false           // enabled only once the master switch is ON
         if !c.open() { note("could not open UDP to \(m32IP)") }

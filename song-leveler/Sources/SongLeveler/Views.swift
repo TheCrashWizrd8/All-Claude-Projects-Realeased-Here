@@ -136,7 +136,10 @@ struct AudioTab: View {
                     if m.inputs.isEmpty { Text("None found").tag(AudioDeviceInfo.ID?.none) }
                     ForEach(m.inputs) { Text($0.name).tag(Optional($0.id)) }
                 }
-                if m.inputs.isEmpty { Note("No input device found. Install BlackHole 2ch (free), set ProPresenter's audio output to it, then press Refresh.") }
+                if m.inputs.isEmpty { Note("No input found. Direct capture needs macOS 14.2 or later; otherwise install BlackHole 2ch (needs an admin password) and set ProPresenter's audio output to it.") }
+                if m.inputs.first(where: { $0.id == m.inputID })?.uid.hasPrefix(AudioDevices.tapUIDPrefix) == true {
+                    Note("Direct capture copies ProPresenter's audio without any driver or admin password. Set ProPresenter's own audio output to the backup pair of the interface (for example outputs 3–4): it keeps playing there untouched, and the leveled copy goes out on the pair chosen below. The first time, macOS asks to allow audio capture: choose Allow.")
+                }
                 Picker("Output", selection: $m.outputID) {
                     if m.outputs.isEmpty { Text("None found").tag(AudioDeviceInfo.ID?.none) }
                     ForEach(m.outputs) { Text($0.name).tag(Optional($0.id)) }

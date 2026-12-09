@@ -40,6 +40,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Song Leveler reads ProPresenter's audio from the virtual audio device so it can level it.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Song Leveler copies ProPresenter's audio so it can level it. ProPresenter keeps playing normally.</string>
   <key>NSLocalNetworkUsageDescription</key><string>The failover watchdog talks to the M32 mixer, and Song Leveler talks to ProPresenter, over your local network.</string>
 </dict></plist>
 PLIST

@@ -20,6 +20,11 @@ public final class AudioEngine {
     public private(set) var renderCount = 0         // advances every output cycle; the supervisor uses it to spot a dead stream
     public private(set) var underruns = 0           // written on the audio thread, read by the UI (benign race)
     public var onError: ((String) -> Void)?
+    private var tapObject: AnyObject?               // a ProcessTapSource when the input is direct capture of ProPresenter
+    public var usesTap: Bool { tapObject != nil }
+    public var tapCallbackCount: Int { if #available(macOS 14.2, *), let t = tapObject as? ProcessTapSource { return t.callbacks }; return 0 }
+    public var tapNeedsRestart: Bool { if #available(macOS 14.2, *), let t = tapObject as? ProcessTapSource { return t.needsRestart() }; return false }
+    public var tapLayout: String { if #available(macOS 14.2, *), let t = tapObject as? ProcessTapSource { return t.layoutDescription }; return "" }
     public var heartbeatPointer: UnsafeMutablePointer<cs_heartbeat>? { heartbeat }
 
     /// - Parameter heartbeatName: shared-memory name to create and beat on every render cycle (the app does; the watchdog doesn't).
@@ -42,14 +47,15 @@ public final class AudioEngine {
         sampleRate = output.sampleRate
         ring = cs_ring_create(8192)
 
+        let wantTap = input.uid.hasPrefix(AudioDevices.tapUIDPrefix)
         outUnit = try makeUnit(device: output.id, input: false)
-        inUnit = try makeUnit(device: input.id, input: true)
+        if !wantTap { inUnit = try makeUnit(device: input.id, input: true) }
 
         var fmt = AudioStreamBasicDescription(mSampleRate: sampleRate, mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, mBytesPerPacket: 8, mFramesPerPacket: 1,
             mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
         try check(AudioUnitSetProperty(outUnit!, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &fmt, UInt32(MemoryLayout.size(ofValue: fmt))), "output format")
-        try check(AudioUnitSetProperty(inUnit!, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &fmt, UInt32(MemoryLayout.size(ofValue: fmt))), "input format")
+        if !wantTap { try check(AudioUnitSetProperty(inUnit!, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &fmt, UInt32(MemoryLayout.size(ofValue: fmt))), "input format") }
 
         // Route our 2 channels to the chosen device channels.
         var map = [Int32](repeating: -1, count: max(output.outputChannels, 2))
@@ -58,27 +64,39 @@ public final class AudioEngine {
 
         var frames = bufferFrames
         AudioUnitSetProperty(outUnit!, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &frames, 4)
-        AudioUnitSetProperty(inUnit!, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &frames, 4)
+        if !wantTap { AudioUnitSetProperty(inUnit!, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &frames, 4) }
 
         let me = Unmanaged.passUnretained(self).toOpaque()
         var inCB = AURenderCallbackStruct(inputProc: { ref, flags, ts, bus, n, _ in
             Unmanaged<AudioEngine>.fromOpaque(ref).takeUnretainedValue().capture(flags, ts, bus, n)
         }, inputProcRefCon: me)
-        try check(AudioUnitSetProperty(inUnit!, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0, &inCB, UInt32(MemoryLayout.size(ofValue: inCB))), "input callback")
+        if !wantTap { try check(AudioUnitSetProperty(inUnit!, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0, &inCB, UInt32(MemoryLayout.size(ofValue: inCB))), "input callback") }
         var outCB = AURenderCallbackStruct(inputProc: { ref, _, _, _, n, io in
             Unmanaged<AudioEngine>.fromOpaque(ref).takeUnretainedValue().render(n, io!)
         }, inputProcRefCon: me)
         try check(AudioUnitSetProperty(outUnit!, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &outCB, UInt32(MemoryLayout.size(ofValue: outCB))), "render callback")
 
         if let h = heartbeat { cs_heartbeat_set_error(h, 0) }
-        try check(AudioUnitInitialize(inUnit!), "init input"); try check(AudioUnitInitialize(outUnit!), "init output")
-        try check(AudioOutputUnitStart(inUnit!), "start input"); try check(AudioOutputUnitStart(outUnit!), "start output")
+        if !wantTap { try check(AudioUnitInitialize(inUnit!), "init input") }
+        try check(AudioUnitInitialize(outUnit!), "init output")
+        if !wantTap { try check(AudioOutputUnitStart(inUnit!), "start input") }
+        try check(AudioOutputUnitStart(outUnit!), "start output")
+        if wantTap {
+            guard #available(macOS 14.2, *) else { throw NSError(domain: "AudioEngine", code: -2, userInfo: [NSLocalizedDescriptionKey: "Direct capture needs macOS 14.2 or later."]) }
+            let src = ProcessTapSource(match: String(input.uid.dropFirst(AudioDevices.tapUIDPrefix.count))) { [unowned self] p, n in
+                if let ring = self.ring { _ = cs_ring_write(ring, p, UInt32(n)) }
+            }
+            do { try src.start(clockDeviceUID: output.uid) } catch { stop(); throw error }
+            tapObject = src
+        }
     }
 
     public func stop() {
         if let h = heartbeat { cs_heartbeat_set_error(h, 100) }   // 100 = stopped on purpose, no failover
         for u in [inUnit, outUnit] { if let u { AudioOutputUnitStop(u); AudioUnitUninitialize(u); AudioComponentInstanceDispose(u) } }
         inUnit = nil; outUnit = nil
+        if #available(macOS 14.2, *), let t = tapObject as? ProcessTapSource { t.stop() }
+        tapObject = nil
         if let r = ring { cs_ring_destroy(r); ring = nil }
     }
 

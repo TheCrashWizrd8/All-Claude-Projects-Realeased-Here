@@ -18,13 +18,14 @@ public enum AudioDevices {
         guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr else { return [] }
         var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &ids) == noErr else { return [] }
-        return ids.compactMap { id in
+        let real: [AudioDeviceInfo] = ids.compactMap { id in
             AudioDeviceInfo(id: id, name: string(id, kAudioObjectPropertyName) ?? "Device \(id)",
                             uid: string(id, kAudioDevicePropertyDeviceUID) ?? "\(id)",
                             inputChannels: channels(id, kAudioObjectPropertyScopeInput),
                             outputChannels: channels(id, kAudioObjectPropertyScopeOutput),
                             sampleRate: rate(id))
         }
+        return real + (tapDevice.map { [$0] } ?? [])
     }
 
     static func string(_ id: AudioObjectID, _ sel: AudioObjectPropertySelector) -> String? {

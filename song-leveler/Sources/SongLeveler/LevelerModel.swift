@@ -30,6 +30,7 @@ final class LevelerModel: ObservableObject {
     private var wantRunning = false                  // the operator's intent; the supervisor restarts toward this
     private var lastRender = 0, lastRenderCheck = Date(), lastRetry = Date.distantPast
     private var lastSongCount = 0, lastUnderruns = 0
+    private var tapCount = 0, tapChange = Date(), tapStart = Date(), tapSeen = false, lastStartError = ""
     private let hotkey = GlobalHotkey()
     private let log = EventLog.shared
 
@@ -64,6 +65,7 @@ final class LevelerModel: ObservableObject {
         guard wantRunning else { return }
         let now = Date()
         if running {
+            if engine.usesTap && !checkTap(now) { return }
             if engine.renderCount != lastRender { lastRender = engine.renderCount; lastRenderCheck = now; return }
             guard now.timeIntervalSince(lastRenderCheck) > 1.0 else { return }
             running = false; message = "Audio device lost. Retrying…"; engine.stop()
@@ -78,11 +80,33 @@ final class LevelerModel: ObservableObject {
         begin(logResume: true)
     }
 
+    /// Direct capture of ProPresenter: reconnect if it restarted, and say so plainly if no audio arrives.
+    /// Returns false when it stopped the stream (the retry loop then reconnects).
+    private func checkTap(_ now: Date) -> Bool {
+        if engine.tapNeedsRestart {
+            running = false; message = "ProPresenter restarted. Reconnecting…"; engine.stop()
+            log.log("ProPresenter's audio process changed; reconnecting"); return false
+        }
+        let c = engine.tapCallbackCount
+        if c != tapCount {
+            if !tapSeen { tapSeen = true; log.log("capture is delivering audio (\(engine.tapLayout))"); if message?.hasPrefix("No audio") == true { message = nil } }
+            tapCount = c; tapChange = now
+        } else if tapSeen && now.timeIntervalSince(tapChange) > 2 {
+            running = false; message = "Capture of ProPresenter stopped. Reconnecting…"; engine.stop()
+            log.log("capture stalled; reconnecting"); return false
+        } else if !tapSeen && now.timeIntervalSince(tapStart) > 5 && message == nil {
+            message = "No audio from ProPresenter yet. If macOS asked to allow audio capture, choose Allow; otherwise enable Song Leveler under System Settings → Privacy & Security → Screen & System Audio Recording."
+            log.log("capture: no callbacks after 5 s (permission?)")
+        }
+        return true
+    }
+
     func refreshDevices() {
         devices = AudioDevices.all()
         if inputID == nil { inputID = devices.first { $0.name.contains("BlackHole") && $0.inputChannels >= 2 }?.id }
+        if inputID == nil { inputID = devices.first { $0.uid.hasPrefix(AudioDevices.tapUIDPrefix) }?.id }
         if outputID == nil { outputID = devices.first { $0.outputChannels >= 2 && !$0.name.contains("BlackHole") }?.id }
-        if inputs.isEmpty { message = "No input device found. Install BlackHole 2ch (or choose another input in Settings → Audio)." }
+        if inputs.isEmpty { message = "No input found. Needs macOS 14.2+ for direct capture of ProPresenter, or install BlackHole 2ch (needs an admin password)." }
     }
 
     // Saved between launches so a restart (crash recovery, return from failover) comes back as it was.
@@ -121,12 +145,16 @@ final class LevelerModel: ObservableObject {
         do {
             try engine.start(input: i, output: o, outputChannelOffset: outputChannelOffset, bufferFrames: bufferFrames)
             running = true; lastRender = engine.renderCount; lastRenderCheck = Date()
+            tapCount = 0; tapSeen = false; tapStart = Date(); tapChange = Date(); lastStartError = ""
             if i.sampleRate != 48_000 || o.sampleRate != 48_000 {
                 message = "Sample rate is not 48 kHz (in \(Int(i.sampleRate)), out \(Int(o.sampleRate))). Fix it in Audio MIDI Setup."
             } else { message = nil }
             save()
             log.log((logResume ? "audio resumed: " : "started: ") + "\(i.name) -> \(o.name), buffer \(bufferFrames), ch offset \(outputChannelOffset)")
-        } catch { running = false; message = error.localizedDescription; log.log("start failed: \(error.localizedDescription)") }
+        } catch {
+            running = false; message = error.localizedDescription
+            if lastStartError != error.localizedDescription { log.log("start failed: \(error.localizedDescription)"); lastStartError = error.localizedDescription }   // not every 2 s
+        }
     }
 
     /// Clean stop before an in-place update: marks the stream as stopped on purpose so the watchdog does not fail over.
