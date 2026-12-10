@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voice Studio – live cleanup, captions & speaker separation</title>
+<style>
+  :root{--bg:#0e1116;--panel:#171b22;--line:#262c36;--tx:#e6e9ef;--mut:#8b94a3;--acc:#5eead4}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px}
+  .sp{flex:1}
+  button{background:#222834;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+  button:hover{background:#2b3341}
+  button.primary{background:var(--acc);color:#04201b;border-color:var(--acc);font-weight:650}
+  button.primary.live{background:#f87171;border-color:#f87171;color:#2a0a0a}
+  button.on{outline:2px solid var(--acc)}
+  main{display:grid;grid-template-columns:320px 1fr;gap:16px;padding:16px 20px;max-width:1300px;margin:auto}
+  @media(max-width:860px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .card h2{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);font-weight:600}
+  label{display:block;margin:10px 0 2px;color:var(--mut);font-size:13px}
+  label b{color:var(--tx);font-weight:500;float:right}
+  input[type=range]{width:100%;accent-color:var(--acc)}
+  .row{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+  .chk{display:flex;gap:8px;align-items:center;margin:8px 0;color:var(--tx);font-size:14px}
+  canvas{width:100%;display:block;border-radius:8px;background:#0a0d12}
+  #spk{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .sc{border:1px solid var(--line);border-radius:10px;padding:10px;background:#12161d;border-left:4px solid var(--c)}
+  .sc.talking{box-shadow:0 0 0 2px var(--c)}
+  .sc input[type=text]{background:transparent;border:0;color:var(--tx);font:600 15px system-ui;width:100%;padding:0}
+  .meter{height:6px;background:#222834;border-radius:3px;margin:8px 0;overflow:hidden}
+  .meter i{display:block;height:100%;width:0;background:var(--c);transition:width .06s}
+  .sc button{padding:4px 10px;font-size:12px}
+  #cap{height:340px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}
+  .ln{padding:8px 10px;border-radius:8px;background:#12161d;border-left:4px solid var(--c)}
+  .ln small{color:var(--c);font-weight:650;margin-right:8px}
+  .ln time{color:var(--mut);font-size:11px;float:right}
+  .ln.int{opacity:.65;font-style:italic}
+  .note{color:var(--mut);font-size:12.5px}
+  .warn{color:#fbbf24}
+  .stack{display:flex;flex-direction:column;gap:16px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎙 Voice Studio</h1>
+  <span class="note" id="status">Idle</span>
+  <div class="sp"></div>
+  <button id="rec">⏺ Record cleaned audio</button>
+  <button id="dl">⬇ Transcript</button>
+  <button id="go" class="primary">Start listening</button>
+</header>
+
+<main>
+  <aside class="stack">
+    <div class="card">
+      <h2>Cleanup</h2>
+      <div class="chk"><input type="checkbox" id="browserNS" checked><span>Browser noise suppression + echo cancel</span></div>
+      <div class="chk"><input type="checkbox" id="gateOn" checked><span>Adaptive noise gate</span></div>
+      <div class="chk"><input type="checkbox" id="compOn" checked><span>Voice leveler (compressor)</span></div>
+      <label>Gate sensitivity <b id="v_sens">3.0×</b></label>
+      <input type="range" id="sens" min="1.5" max="8" step="0.1" value="3">
+      <label>Background reduction <b id="v_red">-34 dB</b></label>
+      <input type="range" id="red" min="0" max="60" step="1" value="34">
+      <label>High-pass (rumble) <b id="v_hp">90 Hz</b></label>
+      <input type="range" id="hp" min="40" max="300" step="5" value="90">
+      <div class="chk" style="margin-top:14px"><input type="checkbox" id="mon"><span>Monitor cleaned audio <span class="warn">(use headphones)</span></span></div>
+      <p class="note">Changing the browser suppression option takes effect the next time you press Start.</p>
+    </div>
+    <div class="card">
+      <h2>Speaker separation</h2>
+      <label>Voice similarity threshold <b id="v_thr">0.55</b></label>
+      <input type="range" id="thr" min="0.2" max="1.4" step="0.01" value="0.55">
+      <p class="note">Lower = splits voices more eagerly. Higher = merges similar voices. Tweak if two people get merged or one person gets split.</p>
+      <div class="row"><button id="reset">Reset speakers</button></div>
+    </div>
+    <div class="card">
+      <h2>Captions</h2>
+      <label>Language</label>
+      <select id="lang" style="width:100%;background:#12161d;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:7px">
+        <option>en-US</option><option>en-GB</option><option>es-ES</option><option>fr-FR</option><option>de-DE</option>
+        <option>it-IT</option><option>pt-BR</option><option>ja-JP</option><option>ko-KR</option><option>zh-CN</option><option>hi-IN</option>
+      </select>
+      <p class="note" id="capnote"></p>
+    </div>
+  </aside>
+
+  <section class="stack">
+    <div class="card">
+      <h2>Cleaned signal</h2>
+      <canvas id="spec" height="130"></canvas>
+      <canvas id="tl" height="34" style="margin-top:8px"></canvas>
+      <p class="note" style="margin:6px 0 0">Colored strip = who was speaking over the last 60 s. Dashed line on the spectrum is the estimated noise floor.</p>
+    </div>
+    <div class="card">
+      <h2>Speakers — Solo plays only that voice, Mute removes it</h2>
+      <div id="spk"><span class="note">Voices appear here as they're detected.</span></div>
+    </div>
+    <div class="card">
+      <h2>Live captions</h2>
+      <div id="cap"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const COLORS = ['#5eead4','#f472b6','#fbbf24','#60a5fa','#a78bfa','#fb923c'];
+const NC = 12, MAXSPK = 6, WIN = 12, FAR_TICKS = 8, TICK_MS = 40;
+
+let ctx, stream, nodes = {}, running = false, recog, wantRecog = false;
+let mediaRec, recChunks = [], recording = false;
+const speakers = [];
+let cur = null, farCount = 0, holdUntil = 0, lastVoiced = 0;
+let floor = 0.002, utterStart = null;
+const votes = [];     // {t, id}
+const segs = [];      // timeline {t0,t1,id}
+const transcript = [];
+const frames = [];    // recent {v:[NC], p:number|null}
+// running mean/variance of frame features, used to standardise distances
+const stat = {n:0, m:new Float64Array(NC+1), s:new Float64Array(NC+1), pn:0};
+
+/* ───────── audio graph ───────── */
+async function start() {
+  const ns = $('browserNS').checked;
+  stream = await navigator.mediaDevices.getUserMedia({audio:{
+    echoCancellation:ns, noiseSuppression:ns, autoGainControl:ns, channelCount:1}});
+  ctx = new (window.AudioContext||window.webkitAudioContext)();
+  await ctx.resume();
+  const n = nodes = {};
+  n.src = ctx.createMediaStreamSource(stream);
+  n.hp = ctx.createBiquadFilter(); n.hp.type='highpass'; n.hp.frequency.value=+$('hp').value; n.hp.Q.value=.7;
+  n.hp2 = ctx.createBiquadFilter(); n.hp2.type='highpass'; n.hp2.frequency.value=+$('hp').value; n.hp2.Q.value=.7;
+  n.lp = ctx.createBiquadFilter(); n.lp.type='lowpass'; n.lp.frequency.value=7500; n.lp.Q.value=.7;
+  n.pre = ctx.createAnalyser(); n.pre.fftSize=2048; n.pre.smoothingTimeConstant=0;
+  n.gate = ctx.createGain();
+  n.comp = ctx.createDynamicsCompressor();
+  n.makeup = ctx.createGain();
+  n.clean = ctx.createAnalyser(); n.clean.fftSize=2048; n.clean.smoothingTimeConstant=.75;
+  n.mon = ctx.createGain(); n.mon.gain.value = $('mon').checked ? 1 : 0;
+  n.dest = ctx.createMediaStreamDestination();
+  n.src.connect(n.hp); n.hp.connect(n.hp2); n.hp2.connect(n.lp); n.lp.connect(n.pre); n.pre.connect(n.gate);
+  n.gate.connect(n.comp); n.comp.connect(n.makeup); n.makeup.connect(n.clean);
+  n.makeup.connect(n.dest); n.makeup.connect(n.mon); n.mon.connect(ctx.destination);
+  applyComp();
+  running = true;
+  n.timer = setInterval(tick, TICK_MS);
+  requestAnimationFrame(draw);
+  startRecog();
+  $('go').textContent = 'Stop'; $('go').classList.add('live');
+  setStatus('Listening…');
+}
+function stop() {
+  running = false; wantRecog = false;
+  clearInterval(nodes.timer);
+  try{recog && recog.stop()}catch(e){}
+  if (recording) toggleRec();
+  stream && stream.getTracks().forEach(t=>t.stop());
+  ctx && ctx.close();
+  $('go').textContent = 'Start listening'; $('go').classList.remove('live');
+  setStatus('Stopped');
+}
+function applyComp() {
+  const on = $('compOn').checked, c = nodes.comp;
+  if (!c) return;
+  c.threshold.value = on ? -32 : 0; c.ratio.value = on ? 4 : 1;
+  c.knee.value = 20; c.attack.value = .005; c.release.value = .2;
+  nodes.makeup.gain.value = on ? 2.2 : 1;
+}
+
+/* ───────── per-tick analysis ───────── */
+const td = new Float32Array(2048), fd = new Float32Array(1024);
+let melBands = null;
+function initMel(sr) {
+  const lo = 80, hi = 5000, N = 24, mel = f=>2595*Math.log10(1+f/700), inv = m=>700*(10**(m/2595)-1);
+  const edges = Array.from({length:N+1}, (_,i)=>inv(mel(lo)+(mel(hi)-mel(lo))*i/N));
+  const binHz = sr/2048;
+  melBands = edges.slice(0,-1).map((e,i)=>[Math.max(1,Math.floor(e/binHz)), Math.max(2,Math.ceil(edges[i+1]/binHz))]);
+}
+function pitchOf(sr) {
+  const minLag = Math.floor(sr/400), maxLag = Math.min(1000, Math.floor(sr/70));
+  let r0 = 0; for (let i=0;i<1024;i++) r0 += td[i]*td[i];
+  if (r0 < 1e-6) return null;
+  let best = 0, bl = 0;
+  for (let lag=minLag; lag<=maxLag; lag++) {
+    let s = 0; for (let i=0;i<1024;i++) s += td[i]*td[i+lag];
+    s /= r0; if (s > best) { best = s; bl = lag; }
+  }
+  return best > .5 ? sr/bl : null;
+}
+function cepstra(sr) {
+  if (!melBands) initMel(sr);
+  const e = melBands.map(([a,b])=>{
+    let s=0; for (let i=a;i<b;i++) s += 10**(fd[i]/10);
+    return 10*Math.log10(s/(b-a)+1e-12);
+  });
+  const N = e.length, out = new Array(NC);
+  for (let k=1;k<=NC;k++){ let s=0; for (let n=0;n<N;n++) s += e[n]*Math.cos(Math.PI*k*(n+.5)/N); out[k-1]=s/N; }
+  return out;
+}
+function tick() {
+  if (!running) return;
+  const now = performance.now(), sr = ctx.sampleRate;
+  nodes.pre.getFloatTimeDomainData(td);
+  let s=0; for (let i=0;i<2048;i++) s+=td[i]*td[i];
+  const rms = Math.sqrt(s/2048);
+  // adaptive noise floor: falls fast, rises slowly
+  floor = rms < floor ? floor + (rms-floor)*.2 : floor + (rms-floor)*.002;
+  floor = Math.max(floor, 1e-4);
+  const ratio = +$('sens').value;
+  const voiced = rms > Math.max(floor*ratio, .006);
+  if (voiced) { holdUntil = now + 280; lastVoiced = now; }
+  const speaking = now < holdUntil;
+
+  if (voiced) {
+    nodes.pre.getFloatFrequencyData(fd);
+    const v = cepstra(sr), p = pitchOf(sr);
+    frames.push({v,p}); if (frames.length > WIN) frames.shift();
+    updateStat(v,p);
+    if (frames.length >= 6) assign();
+  } else if (now - lastVoiced > 500) { cur = null; farCount = 0; frames.length = 0; }
+
+  votes.push({t:now, id: speaking && cur ? cur.id : null});
+  while (votes.length && now - votes[0].t > 60000) votes.shift();
+  pushSeg(now, speaking && cur ? cur.id : null);
+
+  // gate / separation logic
+  const anySolo = speakers.some(x=>x.solo);
+  let target;
+  if (cur && (cur.muted || (anySolo && !cur.solo))) target = 0;
+  else if (!cur && anySolo && speaking) target = 0;
+  else if (!$('gateOn').checked || speaking) target = 1;
+  else target = 10 ** (-(+$('red').value)/20);
+  nodes.gate.gain.setTargetAtTime(target, ctx.currentTime, target > nodes.gate.gain.value ? .01 : .08);
+
+  speakers.forEach(x=>{ x.level = (x===cur && speaking) ? Math.min(1, rms*8) : x.level*.8; });
+  updateCards(speaking);
+}
+function updateStat(v,p) {
+  const s=stat; s.n++;
+  const all = p==null ? v : v.concat([Math.log2(p)]);
+  for (let i=0;i<all.length;i++) {
+    const cnt = i<NC ? s.n : (s.pn = (i===NC ? s.pn+1 : s.pn));
+    const d = all[i]-s.m[i]; s.m[i] += d/cnt; s.s[i] += d*(all[i]-s.m[i]);
+  }
+}
+const sd = i => Math.sqrt((stat.s[i]/Math.max(1,(i<NC?stat.n:stat.pn)-1)) + 1e-6);
+function winVec() {
+  const v = new Array(NC).fill(0); let pp=0, pn=0;
+  frames.forEach(f=>{ f.v.forEach((x,i)=>v[i]+=x/frames.length); if (f.p){pp+=Math.log2(f.p); pn++;} });
+  return {v, p: pn >= 3 ? pp/pn : null};
+}
+function dist(w, sp) {
+  let sum=0, cnt=NC;
+  for (let i=0;i<NC;i++){ const d=(w.v[i]-sp.v[i])/sd(i); sum+=d*d; }
+  if (w.p!=null && sp.p!=null) { const d=(w.p-sp.p)/Math.max(.05,sd(NC)); sum+=3*d*d; cnt+=3; }
+  return Math.sqrt(sum/cnt);
+}
+function assign() {
+  const w = winVec(), thr = +$('thr').value;
+  let best=null, bd=Infinity;
+  speakers.forEach(sp=>{ const d=dist(w,sp); if (d<bd){bd=d;best=sp;} });
+  if (best && bd < thr) {
+    cur = best; farCount = 0;
+    const a = .06; best.v = best.v.map((x,i)=>x+(w.v[i]-x)*a);
+    if (w.p!=null) best.p = best.p==null ? w.p : best.p+(w.p-best.p)*a;
+  } else if (++farCount >= FAR_TICKS) {
+    if (speakers.length < MAXSPK) { cur = addSpeaker(w); farCount = 0; }
+    else if (best) cur = best;
+  }
+}
+function addSpeaker(w) {
+  const id = speakers.length;
+  const sp = {id, name:'Speaker '+(id+1), color:COLORS[id%COLORS.length], v:w.v.slice(), p:w.p, muted:false, solo:false, level:0};
+  speakers.push(sp); buildCard(sp); return sp;
+}
+function pushSeg(now, id) {
+  const last = segs[segs.length-1];
+  if (last && last.id === id && now - last.t1 < 200) last.t1 = now;
+  else segs.push({t0:now, t1:now, id});
+  while (segs.length && now - segs[0].t1 > 60000) segs.shift();
+}
+
+/* ───────── speaker cards ───────── */
+function buildCard(sp) {
+  if (!speakers.length || speakers.length===1) $('spk').innerHTML='';
+  const d = document.createElement('div'); d.className='sc'; d.id='sc'+sp.id; d.style.setProperty('--c', sp.color);
+  d.innerHTML = `<input type="text" value="${sp.name}"><div class="meter"><i></i></div>
+    <button class="m">Mute</button> <button class="s">Solo</button>`;
+  d.querySelector('input').oninput = e => sp.name = e.target.value;
+  d.querySelector('.m').onclick = e => { sp.muted=!sp.muted; e.target.classList.toggle('on',sp.muted); };
+  d.querySelector('.s').onclick = e => { sp.solo=!sp.solo; e.target.classList.toggle('on',sp.solo); };
+  $('spk').appendChild(d);
+}
+function updateCards(speaking) {
+  speakers.forEach(sp=>{
+    const d = $('sc'+sp.id); if (!d) return;
+    d.querySelector('.meter i').style.width = (sp.level*100)+'%';
+    d.classList.toggle('talking', speaking && sp===cur);
+  });
+}
+
+/* ───────── captions ───────── */
+function startRecog() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+  wantRecog = true;
+  recog = new SR(); recog.continuous = true; recog.interimResults = true; recog.lang = $('lang').value;
+  recog.onresult = e => {
+    let interim = '';
+    for (let i=e.resultIndex; i<e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) { commitLine(r[0].transcript.trim()); utterStart = null; }
+      else interim += r[0].transcript;
+    }
+    if (interim) { if (!utterStart) utterStart = performance.now(); showInterim(interim); }
+    else showInterim('');
+  };
+  recog.onerror = e => { if (e.error==='not-allowed'||e.error==='service-not-allowed') { wantRecog=false; $('capnote').textContent='Speech recognition was blocked: '+e.error; } };
+  recog.onend = () => { if (wantRecog && running) try{recog.start()}catch(e){} };
+  try { recog.start(); } catch(e) {}
+}
+function modeSpeaker(from) {
+  const c = {}; votes.forEach(v=>{ if (v.t>=from && v.id!=null) c[v.id]=(c[v.id]||0)+1; });
+  let best=null, n=0; for (const k in c) if (c[k]>n) { n=c[k]; best=+k; }
+  return best;
+}
+function commitLine(text) {
+  if (!text) return;
+  const now = performance.now();
+  let id = modeSpeaker((utterStart ?? now-3000) - 700);
+  if (id == null && cur) id = cur.id;
+  const sp = id==null ? null : speakers[id];
+  const entry = {time:new Date(), who: sp ? sp.name : 'Unknown', color: sp ? sp.color : '#8b94a3', text, spk: sp};
+  transcript.push(entry);
+  const el = document.createElement('div'); el.className='ln'; el.style.setProperty('--c', entry.color);
+  const small = document.createElement('small'); small.textContent = entry.who;
+  if (sp) small.dataset.spk = sp.id;
+  const t = document.createElement('time'); t.textContent = entry.time.toLocaleTimeString();
+  el.append(t, small, document.createTextNode(text));
+  const cap = $('cap'), int = $('int');
+  cap.insertBefore(el, int || null); cap.scrollTop = cap.scrollHeight;
+}
+function showInterim(text) {
+  let el = $('int');
+  if (!text) { el && el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id='int'; el.className='ln int'; $('cap').appendChild(el); }
+  el.style.setProperty('--c', cur ? cur.color : '#8b94a3');
+  el.textContent = (cur ? cur.name : '…') + ': ' + text;
+  $('cap').scrollTop = $('cap').scrollHeight;
+}
+
+/* ───────── drawing ───────── */
+function fit(c){ const r=c.getBoundingClientRect(), d=devicePixelRatio||1; if (c.width!==r.width*d){c.width=r.width*d;c.height=(c.dataset.h||c.height)*1;} return d; }
+function draw() {
+  if (!running) return;
+  const c = $('spec'), g = c.getContext('2d'), d = devicePixelRatio||1;
+  c.width = c.clientWidth*d; c.height = 130*d; g.scale(d,d);
+  const W = c.clientWidth, H = 130, f = new Float32Array(nodes.clean.frequencyBinCount);
+  nodes.clean.getFloatFrequencyData(f);
+  const bars = 90, maxBin = Math.floor(8000/(ctx.sampleRate/2)*f.length);
+  g.fillStyle = cur ? cur.color : '#5eead4';
+  for (let b=0;b<bars;b++) {
+    const i0 = Math.floor(b/bars*maxBin), i1 = Math.max(i0+1, Math.floor((b+1)/bars*maxBin));
+    let m=-140; for (let i=i0;i<i1;i++) m=Math.max(m,f[i]);
+    const h = Math.max(1, Math.min(1,(m+100)/70)*H);
+    g.fillRect(b*W/bars+1, H-h, W/bars-2, h);
+  }
+  // noise-floor marker
+  const fl = Math.min(1, Math.max(0, (20*Math.log10(floor)+80)/70));
+  g.strokeStyle='#fbbf24'; g.setLineDash([4,4]); g.beginPath(); g.moveTo(0,H-fl*H); g.lineTo(W,H-fl*H); g.stroke();
+
+  const t = $('tl'), tg = t.getContext('2d'); t.width = t.clientWidth*d; t.height = 34*d; tg.scale(d,d);
+  const now = performance.now(), TW = t.clientWidth;
+  tg.fillStyle='#0a0d12'; tg.fillRect(0,0,TW,34);
+  segs.forEach(s=>{ if (s.id==null) return;
+    const x0 = TW-(now-s.t0)/60000*TW, x1 = TW-(now-s.t1)/60000*TW;
+    tg.fillStyle = speakers[s.id].color; tg.fillRect(x0,4,Math.max(2,x1-x0),26); });
+  requestAnimationFrame(draw);
+}
+
+/* ───────── recording / export / ui ───────── */
+function toggleRec() {
+  if (!running) return;
+  if (!recording) {
+    recChunks = []; mediaRec = new MediaRecorder(nodes.dest.stream);
+    mediaRec.ondataavailable = e => recChunks.push(e.data);
+    mediaRec.onstop = () => {
+      const url = URL.createObjectURL(new Blob(recChunks,{type:mediaRec.mimeType}));
+      const a = document.createElement('a'); a.href=url; a.download='cleaned-audio.webm'; a.click();
+    };
+    mediaRec.start(); recording = true; $('rec').textContent='⏹ Stop & save'; $('rec').classList.add('on');
+  } else { mediaRec.stop(); recording=false; $('rec').textContent='⏺ Record cleaned audio'; $('rec').classList.remove('on'); }
+}
+function setStatus(s){ $('status').textContent = s; }
+$('go').onclick = () => running ? stop() : start().catch(e=>setStatus('Mic error: '+e.message));
+$('rec').onclick = toggleRec;
+$('dl').onclick = () => {
+  const txt = transcript.map(l=>`[${l.time.toLocaleTimeString()}] ${l.who}: ${l.text}`).join('\n');
+  const a = document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'})); a.download='transcript.txt'; a.click();
+};
+$('reset').onclick = () => { speakers.length=0; cur=null; farCount=0; frames.length=0; segs.length=0; votes.length=0;
+  stat.n=stat.pn=0; stat.m.fill(0); stat.s.fill(0);
+  $('spk').innerHTML='<span class="note">Voices appear here as they\'re detected.</span>'; };
+$('mon').onchange = () => nodes.mon && (nodes.mon.gain.value = $('mon').checked?1:0);
+$('compOn').onchange = applyComp;
+$('hp').oninput = e => { $('v_hp').textContent=e.target.value+' Hz'; if (nodes.hp) nodes.hp.frequency.value = nodes.hp2.frequency.value = +e.target.value; };
+$('sens').oninput = e => $('v_sens').textContent = (+e.target.value).toFixed(1)+'×';
+$('red').oninput = e => $('v_red').textContent = '-'+e.target.value+' dB';
+$('thr').oninput = e => $('v_thr').textContent = (+e.target.value).toFixed(2);
+$('lang').onchange = () => { if (recog && running) { recog.lang=$('lang').value; try{recog.stop()}catch(e){} } };
+$('lang').value = [...$('lang').options].some(o=>o.value===navigator.language) ? navigator.language : 'en-US';
+if (!(window.SpeechRecognition||window.webkitSpeechRecognition))
+  $('capnote').innerHTML = '<span class="warn">Live captions need a browser with speech recognition (Chrome, Edge, Safari). Cleanup and speaker separation still work here.</span>';
+else $('capnote').textContent = 'Captions use your browser’s built-in speech recognition (Chrome/Edge may send audio to their cloud service).';
+</script>
+</body>
+</html>
