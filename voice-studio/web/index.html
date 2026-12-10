@@ -157,6 +157,7 @@ function stop() {
   running = false; wantRecog = false;
   clearInterval(nodes.timer);
   try{recog && recog.stop()}catch(e){}
+  if (NATIVE) nativeCaptions(false);
   if (recording) toggleRec();
   stream && stream.getTracks().forEach(t=>t.stop());
   ctx && ctx.close();
@@ -304,7 +305,16 @@ function updateCards(speaking) {
 }
 
 /* ───────── captions ───────── */
+const NATIVE = !!(window.webkit && webkit.messageHandlers && webkit.messageHandlers.native);
+window.nativeCaption = (text, final) => {   // called by the Mac app's speech recogniser
+  if (final) { commitLine(text.trim()); utterStart = null; showInterim(''); }
+  else { if (!utterStart) utterStart = performance.now(); showInterim(text); }
+};
+function nativeCaptions(on) {
+  webkit.messageHandlers.native.postMessage({cmd:'captions', on, lang:$('lang').value});
+}
 function startRecog() {
+  if (NATIVE) { wantRecog = true; nativeCaptions(true); return; }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;
   wantRecog = true;
@@ -411,9 +421,10 @@ $('hp').oninput = e => { $('v_hp').textContent=e.target.value+' Hz'; if (nodes.h
 $('sens').oninput = e => $('v_sens').textContent = (+e.target.value).toFixed(1)+'×';
 $('red').oninput = e => $('v_red').textContent = '-'+e.target.value+' dB';
 $('thr').oninput = e => $('v_thr').textContent = (+e.target.value).toFixed(2);
-$('lang').onchange = () => { if (recog && running) { recog.lang=$('lang').value; try{recog.stop()}catch(e){} } };
+$('lang').onchange = () => { if (NATIVE && running) nativeCaptions(true); else if (recog && running) { recog.lang=$('lang').value; try{recog.stop()}catch(e){} } };
 $('lang').value = [...$('lang').options].some(o=>o.value===navigator.language) ? navigator.language : 'en-US';
-if (!(window.SpeechRecognition||window.webkitSpeechRecognition))
+if (NATIVE) $('capnote').textContent = 'Captions use macOS speech recognition (on-device when your language supports it).';
+else if (!(window.SpeechRecognition||window.webkitSpeechRecognition))
   $('capnote').innerHTML = '<span class="warn">Live captions need a browser with speech recognition (Chrome, Edge, Safari). Cleanup and speaker separation still work here.</span>';
 else $('capnote').textContent = 'Captions use your browser’s built-in speech recognition (Chrome/Edge may send audio to their cloud service).';
 </script>

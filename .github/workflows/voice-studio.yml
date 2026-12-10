@@ -1,0 +1,55 @@
+name: Build Voice Studio DMG
+
+on:
+  push:
+    paths:
+      - "voice-studio/**"
+      - ".github/workflows/voice-studio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: voice-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Check the page's JavaScript parses
+        run: |
+          python3 - <<'PY'
+          import re
+          html = open("web/index.html").read()
+          open("/tmp/page.js", "w").write(re.search(r"<script>(.*?)</script>", html, re.S).group(1))
+          PY
+          node --check /tmp/page.js
+      - name: Build app and DMG
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./build-app.sh
+      - name: Show what was built
+        run: |
+          lipo -info "build/dmg/Voice Studio.app/Contents/MacOS/VoiceStudio"
+          codesign -dv "build/dmg/Voice Studio.app" 2>&1 | head -3
+          ls "build/dmg/Voice Studio.app/Contents/Resources"
+          cat latest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceStudio-dmg
+          path: voice-studio/VoiceStudio.dmg
+      - name: Publish as a release (direct download link)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete voice-studio-latest --yes --cleanup-tag || true
+          gh release create voice-studio-latest VoiceStudio.dmg VoiceStudio.zip latest.json \
+            --target "$GITHUB_SHA" \
+            --title "Voice Studio (latest build)" \
+            --notes "First install: download VoiceStudio.dmg, drag Voice Studio into ~/Applications, then run: xattr -dr com.apple.quarantine ~/Applications/\"Voice Studio.app\". Allow Microphone and Speech Recognition when asked."

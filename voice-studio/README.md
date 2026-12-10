@@ -1,12 +1,24 @@
-# Voice Studio
+# Voice Studio for macOS
 
-Browser app (works great on Mac) that takes live microphone audio and:
+Listens to your microphone live and:
 
-- **Cleans it up** – noise suppression, adaptive noise gate, rumble filter, leveler
-- **Captions it live** – via the browser's speech recognition (Chrome, Edge, Safari)
-- **Separates voices** – detects speakers, labels captions per speaker, Mute/Solo each voice
+- **Cleans the audio up**: noise suppression and echo cancel, an adaptive noise gate, a rumble filter and a voice leveler.
+- **Captions it**: live captions using macOS speech recognition (on-device when your language supports it).
+- **Separates the voices**: detects who is speaking (up to 6), labels each caption by speaker, and lets you **Mute** or **Solo** any voice.
 
-## Run on a Mac
-Double-click `Start Voice Studio.command` (needs Python 3). It serves the app on localhost and opens it. Allow the microphone.
+Nothing is uploaded by the app. Record the cleaned audio or save the transcript from the top bar.
 
-Speaker detection is heuristic (pitch + voice tone), so it works best with distinct voices taking turns; overlapping speech can't be separated.
+**[Download VoiceStudio.dmg](https://github.com/TheCrashWizrd8/All-Claude-Projects-Realeased-Here/releases/download/voice-studio-latest/VoiceStudio.dmg)**
+After dragging it into `~/Applications`, run:
+`xattr -dr com.apple.quarantine ~/Applications/"Voice Studio.app"`
+Then allow **Microphone** and **Speech Recognition** when macOS asks.
+
+## Limits
+- Speaker detection is heuristic (pitch and voice tone, no trained model). It works best when distinct voices take turns. Similar voices may merge or one person may split; tune it with the *Voice similarity threshold* slider.
+- It can't pull apart people talking at the same time. Mute and Solo silence the audio while the other person speaks.
+- Turn *Monitor* off, or wear headphones, or the cleaned audio will feed back.
+
+## Layout
+- `web/index.html`: the whole UI and audio processing (also runs in Chrome or Safari from `http://localhost`).
+- `Sources/VoiceStudio/main.swift`: the Mac window, microphone permission and native speech recognition.
+- `build-app.sh`: builds the app, DMG, zip and `latest.json`.
