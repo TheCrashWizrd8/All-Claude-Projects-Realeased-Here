@@ -88,6 +88,66 @@ final class Captions {
     }
 }
 
+/// Wired headset mics plug into the built-in input, which exposes the jack as another "data source"
+/// (e.g. "Headphone Microphone" / "External Microphone"). Select it so the app hears the jack mic.
+enum JackMic {
+    struct Result { var used: String?; var sources: [String] }
+
+    static func apply() -> Result {
+        var result = Result(used: nil, sources: [])
+        for dev in allDevices() {
+            var transport: UInt32 = 0
+            var tsz = UInt32(MemoryLayout<UInt32>.size)
+            var ta = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            guard AudioObjectGetPropertyData(dev, &ta, 0, nil, &tsz, &transport) == noErr, transport == kAudioDeviceTransportTypeBuiltIn else { continue }
+            var da = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDataSources, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+            var size: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(dev, &da, 0, nil, &size) == noErr, size > 0 else { continue }
+            var ids = [UInt32](repeating: 0, count: Int(size) / MemoryLayout<UInt32>.size)
+            guard AudioObjectGetPropertyData(dev, &da, 0, nil, &size, &ids) == noErr else { continue }
+            for id in ids {
+                let name = sourceName(dev, id)
+                result.sources.append(name)
+                if result.used == nil, name.range(of: "headphone|headset|external|line", options: [.regularExpression, .caseInsensitive]) != nil {
+                    var chosen = id
+                    var sa = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDataSource, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+                    if AudioObjectSetPropertyData(dev, &sa, 0, nil, UInt32(MemoryLayout<UInt32>.size), &chosen) == noErr {
+                        result.used = name
+                        var input = dev
+                        var dd = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+                        AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &dd, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &input)
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private static func allDevices() -> [AudioDeviceID] {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr else { return [] }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids
+    }
+
+    private static func sourceName(_ dev: AudioDeviceID, _ source: UInt32) -> String {
+        var src = source
+        var name: Unmanaged<CFString>?
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDataSourceNameForIDCFString, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+        return withUnsafeMutablePointer(to: &src) { sp -> String in
+            withUnsafeMutablePointer(to: &name) { np -> String in
+                var tr = AudioValueTranslation(mInputData: UnsafeMutableRawPointer(sp), mInputDataSize: UInt32(MemoryLayout<UInt32>.size),
+                                               mOutputData: UnsafeMutableRawPointer(np), mOutputDataSize: UInt32(MemoryLayout<Unmanaged<CFString>?>.size))
+                var sz = UInt32(MemoryLayout<AudioValueTranslation>.size)
+                guard AudioObjectGetPropertyData(dev, &addr, 0, nil, &sz, &tr) == noErr, let n = np.pointee?.takeRetainedValue() else { return "" }
+                return n as String
+            }
+        }
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var web: WKWebView!
@@ -138,6 +198,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKScript
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let body = m.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
         if cmd == "update" { checkForUpdates(); return }
+        if cmd == "wired" {
+            let r = JackMic.apply()
+            let json: [String: Any] = ["used": r.used as Any? ?? NSNull(), "sources": r.sources.filter { !$0.isEmpty }]
+            let data = (try? JSONSerialization.data(withJSONObject: json)) ?? Data("{\"used\":null,\"sources\":[]}".utf8)
+            web.evaluateJavaScript("window.nativeWired && window.nativeWired(\(String(decoding: data, as: UTF8.self)))", completionHandler: nil)
+            return
+        }
         guard cmd == "captions" else { return }
         if body["on"] as? Bool == true {
             captions.start(lang: body["lang"] as? String ?? "en-US", device: body["device"] as? String ?? "")

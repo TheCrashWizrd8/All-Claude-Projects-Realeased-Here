@@ -61,6 +61,10 @@
       <h2>Input</h2>
       <label>Microphone / audio input</label>
       <select id="dev" class="sel"><option value="">System default</option></select>
+      <div id="wiredWrap" style="display:none">
+        <div class="chk"><input type="checkbox" id="wired" checked><span>Use the headphone jack as the mic</span></div>
+        <p class="note" id="wiredNote"></p>
+      </div>
       <div id="outWrap" style="display:none">
         <label>Monitor output</label>
         <select id="outdev" class="sel"><option value="">System default</option></select>
@@ -137,7 +141,23 @@ const frames = [];    // recent {v:[NC], p:number|null}
 const stat = {n:0, m:new Float64Array(NC+1), s:new Float64Array(NC+1), pn:0};
 
 /* ───────── audio graph ───────── */
+let wiredResolve = null;
+window.nativeWired = info => {   // reply from the Mac app: which jack/headset mic source it switched to
+  const n = $('wiredNote');
+  if (info.used) n.textContent = 'Using the jack mic: ' + info.used + '.';
+  else n.innerHTML = '<span class="warn">macOS isn’t offering a mic on the headphone jack</span> (input sources it sees: ' +
+    (info.sources.length ? info.sources.join(', ') : 'none') + '). Unplug and replug, and choose Headset/Microphone when macOS asks.';
+  if (wiredResolve) { wiredResolve(); wiredResolve = null; }
+};
+function useWired() {
+  if (!NATIVE || !$('wired').checked) return Promise.resolve();
+  return new Promise(res => {
+    wiredResolve = res; setTimeout(() => { if (wiredResolve) { wiredResolve(); wiredResolve = null; } }, 2000);
+    webkit.messageHandlers.native.postMessage({cmd:'wired'});
+  });
+}
 async function start() {
+  await useWired();
   const ns = $('browserNS').checked;
   const base = {echoCancellation:ns, noiseSuppression:ns, autoGainControl:ns};
   const want = $('dev').value;
@@ -467,7 +487,9 @@ $('outdev').onchange = async () => {
   if (ctx && ctx.setSinkId) { try { await ctx.setSinkId($('outdev').value); } catch (e) { setStatus('Could not switch output: '+e.message); } }
 };
 refreshDevices();
-if (NATIVE) { $('upd').style.display = ''; $('upd').onclick = () => webkit.messageHandlers.native.postMessage({cmd:'update'}); }
+if (NATIVE) { $('wiredWrap').style.display = ''; $('wired').checked = localStorage.getItem('vs.wired') !== '0';
+  $('wired').onchange = () => { localStorage.setItem('vs.wired', $('wired').checked ? '1' : '0'); if (running) { stop(); start().catch(e=>setStatus('Mic error: '+e.message)); } };
+  $('upd').style.display = ''; $('upd').onclick = () => webkit.messageHandlers.native.postMessage({cmd:'update'}); }
 
 function setStatus(s){ $('status').textContent = s; }
 $('go').onclick = () => running ? stop() : start().catch(e=>setStatus('Mic error: '+e.message));
