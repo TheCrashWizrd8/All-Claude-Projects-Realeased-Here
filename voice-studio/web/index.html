@@ -123,6 +123,7 @@ const $ = id => document.getElementById(id);
 const COLORS = ['#5eead4','#f472b6','#fbbf24','#60a5fa','#a78bfa','#fb923c'];
 const NC = 12, MAXSPK = 6, WIN = 12, FAR_TICKS = 8, TICK_MS = 40;
 
+let autoTried = false, startedAt = 0, everVoiced = false, hinted = false;
 let ctx, stream, nodes = {}, running = false, recog, wantRecog = false;
 let mediaRec, recChunks = [], recording = false;
 const speakers = [];
@@ -150,7 +151,13 @@ async function start() {
   ctx = new (window.AudioContext||window.webkitAudioContext)();
   await ctx.resume();
   if (ctx.setSinkId && $('outdev').value) { try { await ctx.setSinkId($('outdev').value); } catch (e) {} }
-  refreshDevices();
+  await refreshDevices();
+  const lbl = stream.getAudioTracks()[0].label || '';
+  // Headphones without a mic often stay selected as the input; use the Mac's built-in mic instead.
+  if (!want && !autoTried && /headphone|headset|line in|external mic/i.test(lbl)) {
+    const b = [...$('dev').options].find(o=>o.value && /built-in|macbook|internal|imac|mac mini|mac studio/i.test(o.textContent));
+    if (b) { autoTried = true; $('dev').value = b.value; stream.getTracks().forEach(t=>t.stop()); await ctx.close(); return start(); }
+  }
   const n = nodes = {};
   n.src = ctx.createMediaStreamSource(stream);
   n.hp = ctx.createBiquadFilter(); n.hp.type='highpass'; n.hp.frequency.value=+$('hp').value; n.hp.Q.value=.7;
@@ -172,7 +179,8 @@ async function start() {
   requestAnimationFrame(draw);
   startRecog();
   $('go').textContent = 'Stop'; $('go').classList.add('live');
-  setStatus('Listening…');
+  startedAt = performance.now(); everVoiced = false; hinted = false;
+  setStatus('Listening… ('+(stream.getAudioTracks()[0].label || 'default input')+')');
 }
 function stop() {
   running = false; wantRecog = false;
@@ -234,7 +242,8 @@ function tick() {
   floor = Math.max(floor, 1e-4);
   const ratio = +$('sens').value;
   const voiced = rms > Math.max(floor*ratio, .006);
-  if (voiced) { holdUntil = now + 280; lastVoiced = now; }
+  if (voiced) { holdUntil = now + 280; lastVoiced = now; everVoiced = true; }
+  if (!everVoiced && !hinted && now - startedAt > 8000) { hinted = true; setStatus('No sound yet — pick the right input in the Input card'); }
   const speaking = now < holdUntil;
 
   if (voiced) {
