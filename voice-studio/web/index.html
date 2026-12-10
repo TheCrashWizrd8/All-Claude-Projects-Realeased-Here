@@ -38,6 +38,7 @@
   .ln small{color:var(--c);font-weight:650;margin-right:8px}
   .ln time{color:var(--mut);font-size:11px;float:right}
   .ln.int{opacity:.65;font-style:italic}
+  .sel{width:100%;background:#12161d;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:7px}
   .note{color:var(--mut);font-size:12.5px}
   .warn{color:#fbbf24}
   .stack{display:flex;flex-direction:column;gap:16px}
@@ -48,6 +49,7 @@
   <h1>🎙 Voice Studio</h1>
   <span class="note" id="status">Idle</span>
   <div class="sp"></div>
+  <button id="upd" style="display:none">⟳ Check for updates</button>
   <button id="rec">⏺ Record cleaned audio</button>
   <button id="dl">⬇ Transcript</button>
   <button id="go" class="primary">Start listening</button>
@@ -55,6 +57,16 @@
 
 <main>
   <aside class="stack">
+    <div class="card">
+      <h2>Input</h2>
+      <label>Microphone / audio input</label>
+      <select id="dev" class="sel"><option value="">System default</option></select>
+      <div id="outWrap" style="display:none">
+        <label>Monitor output</label>
+        <select id="outdev" class="sel"><option value="">System default</option></select>
+      </div>
+      <p class="note">Pick an audio interface, USB mic or virtual device (e.g. BlackHole) to process. Changing it while listening restarts the input.</p>
+    </div>
     <div class="card">
       <h2>Cleanup</h2>
       <div class="chk"><input type="checkbox" id="browserNS" checked><span>Browser noise suppression + echo cancel</span></div>
@@ -126,10 +138,19 @@ const stat = {n:0, m:new Float64Array(NC+1), s:new Float64Array(NC+1), pn:0};
 /* ───────── audio graph ───────── */
 async function start() {
   const ns = $('browserNS').checked;
-  stream = await navigator.mediaDevices.getUserMedia({audio:{
-    echoCancellation:ns, noiseSuppression:ns, autoGainControl:ns, channelCount:1}});
+  const base = {echoCancellation:ns, noiseSuppression:ns, autoGainControl:ns};
+  const want = $('dev').value;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio: want ? {...base, deviceId:{exact:want}} : base});
+  } catch (e) {
+    if (!want) throw e;                       // chosen device vanished: fall back to the default one
+    $('dev').value = ''; localStorage.removeItem('vs.in');
+    stream = await navigator.mediaDevices.getUserMedia({audio: base});
+  }
   ctx = new (window.AudioContext||window.webkitAudioContext)();
   await ctx.resume();
+  if (ctx.setSinkId && $('outdev').value) { try { await ctx.setSinkId($('outdev').value); } catch (e) {} }
+  refreshDevices();
   const n = nodes = {};
   n.src = ctx.createMediaStreamSource(stream);
   n.hp = ctx.createBiquadFilter(); n.hp.type='highpass'; n.hp.frequency.value=+$('hp').value; n.hp.Q.value=.7;
@@ -311,7 +332,8 @@ window.nativeCaption = (text, final) => {   // called by the Mac app's speech re
   else { if (!utterStart) utterStart = performance.now(); showInterim(text); }
 };
 function nativeCaptions(on) {
-  webkit.messageHandlers.native.postMessage({cmd:'captions', on, lang:$('lang').value});
+  const o = $('dev').selectedOptions[0];
+  webkit.messageHandlers.native.postMessage({cmd:'captions', on, lang:$('lang').value, device: $('dev').value && o ? o.textContent : ''});
 }
 function startRecog() {
   if (NATIVE) { wantRecog = true; nativeCaptions(true); return; }
@@ -405,6 +427,38 @@ function toggleRec() {
     mediaRec.start(); recording = true; $('rec').textContent='⏹ Stop & save'; $('rec').classList.add('on');
   } else { mediaRec.stop(); recording=false; $('rec').textContent='⏺ Record cleaned audio'; $('rec').classList.remove('on'); }
 }
+/* ───────── device selection ───────── */
+function fillSelect(sel, devs, saved, fallbackName) {
+  const keep = sel.value || saved || '';
+  sel.innerHTML = '<option value="">System default</option>';
+  devs.forEach((d,i)=>{
+    if (d.deviceId === 'default' || d.deviceId === 'communications') return;
+    const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || fallbackName+' '+(i+1);
+    sel.appendChild(o);
+  });
+  sel.value = [...sel.options].some(o=>o.value===keep) ? keep : '';
+}
+async function refreshDevices() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  const devs = await navigator.mediaDevices.enumerateDevices();
+  fillSelect($('dev'), devs.filter(d=>d.kind==='audioinput'), localStorage.getItem('vs.in'), 'Input');
+  if (window.AudioContext && AudioContext.prototype.setSinkId) {
+    $('outWrap').style.display = '';
+    fillSelect($('outdev'), devs.filter(d=>d.kind==='audiooutput'), localStorage.getItem('vs.out'), 'Output');
+  }
+}
+if (navigator.mediaDevices) navigator.mediaDevices.addEventListener && navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
+$('dev').onchange = () => {
+  localStorage.setItem('vs.in', $('dev').value);
+  if (running) { stop(); start().catch(e=>setStatus('Mic error: '+e.message)); }
+};
+$('outdev').onchange = async () => {
+  localStorage.setItem('vs.out', $('outdev').value);
+  if (ctx && ctx.setSinkId) { try { await ctx.setSinkId($('outdev').value); } catch (e) { setStatus('Could not switch output: '+e.message); } }
+};
+refreshDevices();
+if (NATIVE) { $('upd').style.display = ''; $('upd').onclick = () => webkit.messageHandlers.native.postMessage({cmd:'update'}); }
+
 function setStatus(s){ $('status').textContent = s; }
 $('go').onclick = () => running ? stop() : start().catch(e=>setStatus('Mic error: '+e.message));
 $('rec').onclick = toggleRec;

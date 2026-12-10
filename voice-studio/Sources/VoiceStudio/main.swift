@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CoreAudio
 import Speech
 import WebKit
 
@@ -12,22 +13,50 @@ final class Captions {
     private var task: SFSpeechRecognitionTask?
     private var active = false
     private var locale = "en-US"
+    private var deviceName = ""
 
-    func start(lang: String) {
+    func start(lang: String, device: String) {
         stop()
         locale = lang
+        deviceName = device
         SFSpeechRecognizer.requestAuthorization { status in
             DispatchQueue.main.async {
                 guard status == .authorized else { self.onText?("(Speech recognition not allowed — enable it in System Settings › Privacy & Security)", false); return }
                 self.active = true
                 self.recognizer = SFSpeechRecognizer(locale: Locale(identifier: self.locale)) ?? SFSpeechRecognizer()
                 let input = self.engine.inputNode
+                self.selectInputDevice(input)
                 let format = input.outputFormat(forBus: 0)
                 input.removeTap(onBus: 0)
                 input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buf, _ in self?.request?.append(buf) }
                 self.engine.prepare()
                 do { try self.engine.start() } catch { self.onText?("(Could not start the microphone for captions)", false); return }
                 self.newTask()
+            }
+        }
+    }
+
+    /// Makes captions listen to the same input the page chose (matched by name), not just the system default.
+    private func selectInputDevice(_ input: AVAudioInputNode) {
+        guard !deviceName.isEmpty, let unit = input.audioUnit else { return }
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr else { return }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &ids) == noErr else { return }
+        let want = deviceName.lowercased()
+        for var id in ids {
+            var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+            var sz: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &sz) == noErr, sz > 0 else { continue }
+            var nameAddr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var cf: Unmanaged<CFString>?
+            var nsz = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &nsz, &cf) == noErr, let name = cf?.takeRetainedValue() as String? else { continue }
+            let n = name.lowercased()
+            if n == want || want.contains(n) || n.contains(want) {
+                AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+                return
             }
         }
     }
@@ -80,6 +109,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKScript
         NSApp.activate(ignoringOtherApps: true)
 
         let menu = NSMenu(), appItem = NSMenuItem(), appMenu = NSMenu()
+        let upd = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        upd.target = self
+        appMenu.addItem(upd)
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Voice Studio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu; menu.addItem(appItem)
         NSApp.mainMenu = menu
@@ -89,6 +122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKScript
             let js = "window.nativeCaption && window.nativeCaption(\(String(decoding: data, as: UTF8.self)), \(final))"
             self?.web.evaluateJavaScript(js, completionHandler: nil)
         }
+
+        // Quietly look for a new version a few seconds after launch.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { Task { @MainActor in await Updater.shared.check(silent: true) } }
 
         // localhost origin so the page counts as a secure context (needed for the microphone API).
         if let url = Bundle.main.url(forResource: "index", withExtension: "html"),
@@ -100,9 +136,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKScript
     }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard let body = m.body as? [String: Any], body["cmd"] as? String == "captions" else { return }
-        if body["on"] as? Bool == true { captions.start(lang: body["lang"] as? String ?? "en-US") } else { captions.stop() }
+        guard let body = m.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
+        if cmd == "update" { checkForUpdates(); return }
+        guard cmd == "captions" else { return }
+        if body["on"] as? Bool == true {
+            captions.start(lang: body["lang"] as? String ?? "en-US", device: body["device"] as? String ?? "")
+        } else { captions.stop() }
     }
+
+    @objc func checkForUpdates() { Task { @MainActor in await Updater.shared.check(silent: false) } }
 
     // The app has its own macOS microphone permission, so let the page use it.
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,

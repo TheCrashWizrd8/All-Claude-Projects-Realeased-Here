@@ -21,4 +21,5 @@ Then allow **Microphone** and **Speech Recognition** when macOS asks.
 ## Layout
 - `web/index.html`: the whole UI and audio processing (also runs in Chrome or Safari from `http://localhost`).
 - `Sources/VoiceStudio/main.swift`: the Mac window, microphone permission and native speech recognition.
+- `Sources/VoiceStudio/Updater.swift`: in-app updates (Voice Studio menu › Check for Updates…, or the button in the top bar). It also checks quietly at launch.
 - `build-app.sh`: builds the app, DMG, zip and `latest.json`.
