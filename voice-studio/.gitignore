@@ -1,0 +1,8 @@
+build/
+build-linux/
+.build/
+*.dmg
+*.zip
+*.deb
+*.tar.gz
+latest.json

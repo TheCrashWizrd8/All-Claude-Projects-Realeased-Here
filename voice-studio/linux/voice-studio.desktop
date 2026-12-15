@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Voice Studio
+Comment=Clean up live audio, caption it and separate the speakers
+Exec=voice-studio
+Icon=voice-studio
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=microphone;captions;transcribe;noise;speaker;
+StartupWMClass=VoiceStudio

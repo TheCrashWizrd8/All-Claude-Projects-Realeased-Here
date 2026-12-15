@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#0e1116">
 <title>Voice Studio – live cleanup, captions & speaker separation</title>
 <style>
   :root{--bg:#0e1116;--panel:#171b22;--line:#262c36;--tx:#e6e9ef;--mut:#8b94a3;--acc:#5eead4}
@@ -361,7 +364,11 @@ function startRecog() {
     if (interim) { if (!utterStart) utterStart = performance.now(); showInterim(interim); }
     else showInterim('');
   };
-  recog.onerror = e => { if (e.error==='not-allowed'||e.error==='service-not-allowed') { wantRecog=false; $('capnote').textContent='Speech recognition was blocked: '+e.error; } };
+  recog.onerror = e => {
+    if (e.error==='not-allowed'||e.error==='service-not-allowed') { wantRecog=false; $('capnote').textContent='Speech recognition was blocked: '+e.error; }
+    // Chromium and some other builds have the API but no speech service behind it.
+    if (e.error==='network') { wantRecog=false; $('capnote').innerHTML='<span class="warn">Live captions aren’t available in this browser (it can’t reach a speech service). Use Google Chrome, Microsoft Edge or Safari. Cleanup and speaker separation still work.</span>'; }
+  };
   recog.onend = () => { if (wantRecog && running) try{recog.start()}catch(e){} };
   try { recog.start(); } catch(e) {}
 }
@@ -467,6 +474,7 @@ $('outdev').onchange = async () => {
   if (ctx && ctx.setSinkId) { try { await ctx.setSinkId($('outdev').value); } catch (e) { setStatus('Could not switch output: '+e.message); } }
 };
 refreshDevices();
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
 if (NATIVE) { $('upd').style.display = ''; $('upd').onclick = () => webkit.messageHandlers.native.postMessage({cmd:'update'}); }
 
 function setStatus(s){ $('status').textContent = s; }

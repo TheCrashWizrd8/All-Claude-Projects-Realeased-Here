@@ -1,4 +1,4 @@
-name: Build Voice Studio DMG
+name: Build Voice Studio
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  mac:
     runs-on: macos-15
     defaults:
       run:
@@ -21,14 +21,6 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
-      - name: Check the page's JavaScript parses
-        run: |
-          python3 - <<'PY'
-          import re
-          html = open("web/index.html").read()
-          open("/tmp/page.js", "w").write(re.search(r"<script>(.*?)</script>", html, re.S).group(1))
-          PY
-          node --check /tmp/page.js
       - name: Build app and DMG
         env:
           BUILD_NUMBER: ${{ github.run_number }}
@@ -41,15 +33,96 @@ jobs:
           cat latest.json
       - uses: actions/upload-artifact@v4
         with:
-          name: VoiceStudio-dmg
-          path: voice-studio/VoiceStudio.dmg
-      - name: Publish as a release (direct download link)
-        if: github.ref == 'refs/heads/main'
+          name: mac
+          path: |
+            voice-studio/VoiceStudio.dmg
+            voice-studio/VoiceStudio.zip
+            voice-studio/latest.json
+
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: voice-studio
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the page's JavaScript parses
+        run: |
+          python3 - <<'PY'
+          import re
+          html = open("web/index.html").read()
+          open("/tmp/page.js", "w").write(re.search(r"<script>(.*?)</script>", html, re.S).group(1))
+          PY
+          node --check /tmp/page.js
+          node --check web/sw.js
+          python3 -m json.tool web/manifest.webmanifest > /dev/null
+      - name: Build .deb and .tar.gz
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./build-linux.sh
+      - name: Install the .deb and check it serves the app
+        run: |
+          sudo apt-get install -y ./VoiceStudio-linux.deb
+          voice-studio --no-browser --port 8799 &
+          sleep 2
+          curl -fsS http://localhost:8799/ | grep -q "Voice Studio"
+          curl -fsS -o /dev/null http://localhost:8799/sw.js
+          desktop-file-validate /usr/share/applications/voice-studio.desktop || true
+      - name: Install the .tar.gz for a user and check it serves the app
+        run: |
+          mkdir -p /tmp/t && tar -C /tmp/t -xzf VoiceStudio-linux.tar.gz
+          HOME=/tmp/home /tmp/t/voice-studio/install.sh
+          HOME=/tmp/home /tmp/home/.local/bin/voice-studio --no-browser --port 8798 &
+          sleep 2
+          curl -fsS http://localhost:8798/ | grep -q "Voice Studio"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            voice-studio/VoiceStudio-linux.deb
+            voice-studio/VoiceStudio-linux.tar.gz
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [mac, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish as a release (direct download links)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete voice-studio-latest --yes --cleanup-tag || true
+          cd dist
+          gh release delete voice-studio-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create voice-studio-latest VoiceStudio.dmg VoiceStudio.zip latest.json \
-            --target "$GITHUB_SHA" \
+            VoiceStudio-linux.deb VoiceStudio-linux.tar.gz \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Voice Studio (latest build)" \
-            --notes "First install: download VoiceStudio.dmg, drag Voice Studio into ~/Applications, then run: xattr -dr com.apple.quarantine ~/Applications/\"Voice Studio.app\". Allow Microphone and Speech Recognition when asked."
+            --notes "Mac: download VoiceStudio.dmg, drag Voice Studio into ~/Applications, then run: xattr -dr com.apple.quarantine ~/Applications/\"Voice Studio.app\". Allow Microphone and Speech Recognition when asked. Later updates install from the app.
+
+          Linux (Debian/Ubuntu): sudo apt install ./VoiceStudio-linux.deb. Any distro: unpack VoiceStudio-linux.tar.gz and run ./install.sh (no sudo). Then open Voice Studio from the app menu. Live captions need Google Chrome or Microsoft Edge installed."
+
+  # The web app. Needs Settings > Pages > Source set to "GitHub Actions" once; until then this job fails without
+  # holding up the downloads.
+  pages:
+    if: github.ref == 'refs/heads/main'
+    needs: linux
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: voice-studio/web
+      - id: deploy
+        uses: actions/deploy-pages@v4
