@@ -1,0 +1,15 @@
+name: MapWallTracker
+version: 1.0.0
+main: dev.walltracker.MapWallTracker
+api-version: '26.3'
+description: Draws live, rotating player arrows on map walls, on top of any terrain plugin.
+commands:
+  walltracker:
+    description: Manage which maps show live player arrows.
+    usage: /walltracker <addwall|add|removewall|remove|list|reload>
+    aliases: [mwt]
+    permission: walltracker.admin
+permissions:
+  walltracker.admin:
+    description: Use /walltracker.
+    default: op

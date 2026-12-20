@@ -1,0 +1,46 @@
+name: Build Map Wall Tracker plugin
+
+on:
+  push:
+    paths:
+      - "map-wall-tracker/**"
+      - ".github/workflows/map-wall-tracker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: map-wall-tracker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Build plugin
+        run: mvn -B -q package
+      - name: Test cursor maths
+        run: |
+          javac -d build/test -cp target/classes src/test/CursorMathCheck.java
+          java -cp build/test:target/classes CursorMathCheck
+      - name: Name the jar
+        run: cp target/MapWallTracker-*.jar MapWallTracker.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MapWallTracker-jar
+          path: map-wall-tracker/MapWallTracker.jar
+      - name: Publish as a release (direct download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete map-wall-tracker-latest --yes --cleanup-tag || true
+          gh release create map-wall-tracker-latest MapWallTracker.jar \
+            --target "$GITHUB_SHA" \
+            --title "Map Wall Tracker (latest build)" \
+            --notes "Paper 26.3 plugin. Put MapWallTracker.jar in your server's plugins folder and restart, then look at any map on your wall and run /walltracker addwall. To hide the green item-frame markers, set maps.item-frame-cursor-limit to 0 in config/paper-world-defaults.yml."
