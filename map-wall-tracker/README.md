@@ -15,7 +15,7 @@ A Paper 26.3 plugin that draws live, rotating player arrows on a wall of maps in
 2. Put `MapWallTracker.jar` in the server's `plugins` folder and restart.
 3. Look at any map on the wall and run `/walltracker addwall`.
 
-## Commands (ops only, alias `/mwt`)
+## Commands (any player, alias `/mwt`)
 
 | Command | What it does |
 |---|---|
