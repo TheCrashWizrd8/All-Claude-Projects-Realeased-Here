@@ -110,8 +110,14 @@ struct ClipboardPage: View {
                         .contentShape(.dragPreview, .rect(cornerRadius: 12))
                         .draggable("Dragged text")
                     Text(dropped ?? "Drop here")
-                        .frame(maxWidth: .infinity, minHeight: 90)
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 160)
                         .background(isOverTarget ? Color.green.opacity(0.3) : Color.gray.opacity(0.15), in: .rect(cornerRadius: 12))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(isOverTarget ? .green : .secondary, style: StrokeStyle(lineWidth: 2, dash: [8]))
+                        }
+                        .contentShape(.rect)
                         .dropDestination(for: String.self) { items, _ in
                             dropped = items.first
                             return !items.isEmpty
