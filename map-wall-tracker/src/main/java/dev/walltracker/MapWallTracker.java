@@ -10,7 +10,6 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.Player;
-import org.bukkit.map.MapCursor;
 import org.bukkit.map.MapView;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -75,9 +74,7 @@ public final class MapWallTracker extends JavaPlugin implements TabExecutor {
         settings = new TrackerSettings(
                 c.getBoolean("show-names", true),
                 c.getBoolean("show-spectators", false),
-                c.getBoolean("hide-invisible", true),
-                TrackerSettings.arrowFor(c.getString("self-colour"), MapCursor.Type.PLAYER),
-                TrackerSettings.arrowFor(c.getString("others-colour"), MapCursor.Type.BLUE_MARKER));
+                c.getBoolean("hide-invisible", true));
     }
 
     private void saveTracked() {

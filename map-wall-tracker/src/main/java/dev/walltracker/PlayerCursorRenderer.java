@@ -17,11 +17,18 @@ import org.bukkit.potion.PotionEffectType;
  * the map. It never touches pixels, so the terrain from other plugins (or
  * vanilla) is left exactly as it is.
  *
- * The renderer is contextual (rendered per viewer) so the viewer's own arrow can
- * be a different colour from everyone else's, and so vanished players stay
+ * The renderer is contextual (rendered per viewer) so vanished players stay
  * hidden from people who can't see them.
  */
 public final class PlayerCursorRenderer extends MapRenderer {
+
+    /**
+     * The Minecraft client only draws a few marker types on maps in item frames.
+     * The player, red and blue arrows are all hidden there; the green "frame"
+     * arrow is the only arrow that shows, so every player uses it. (Real frame
+     * markers are hidden with Paper's maps.item-frame-cursor-limit: 0.)
+     */
+    private static final MapCursor.Type ARROW = MapCursor.Type.FRAME;
 
     private final MapWallTracker plugin;
 
@@ -72,10 +79,9 @@ public final class PlayerCursorRenderer extends MapRenderer {
             }
 
             byte dir = CursorMath.toDirection(loc.getYaw());
-            MapCursor.Type type = p.equals(viewer) ? s.selfType() : s.othersType();
             MapCursor cursor = s.showNames()
-                    ? new MapCursor((byte) x, (byte) y, dir, type, true, Component.text(p.getName()))
-                    : new MapCursor((byte) x, (byte) y, dir, type, true);
+                    ? new MapCursor((byte) x, (byte) y, dir, ARROW, true, Component.text(p.getName()))
+                    : new MapCursor((byte) x, (byte) y, dir, ARROW, true);
             cursors.addCursor(cursor);
         }
     }

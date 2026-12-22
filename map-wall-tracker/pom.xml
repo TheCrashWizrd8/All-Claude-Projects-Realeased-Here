@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>dev.walltracker</groupId>
   <artifactId>MapWallTracker</artifactId>
-  <version>1.0.1</version>
+  <version>1.0.2</version>
   <packaging>jar</packaging>
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -20,7 +20,7 @@
     </dependency>
   </dependencies>
   <build>
-    <finalName>MapWallTracker-1.0.1</finalName>
+    <finalName>MapWallTracker-1.0.2</finalName>
     <resources><resource><directory>src/main/resources</directory><filtering>false</filtering></resource></resources>
   </build>
 </project>

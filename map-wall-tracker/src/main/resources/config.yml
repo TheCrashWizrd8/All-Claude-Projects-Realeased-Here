@@ -7,11 +7,9 @@ tracked-maps: []
 # Show each player's name next to their arrow.
 show-names: true
 
-# Arrow colours: white, blue, red or green.
-# "self-colour" is the arrow you see for yourself; "others-colour" is
-# everyone else. (Green is the same icon vanilla uses for item frames.)
-self-colour: white
-others-colour: blue
+# Every player's arrow is green: it's the only arrow Minecraft draws on maps
+# in item frames. Hide the real (non-player) green frame markers by setting
+# maps.item-frame-cursor-limit: 0 in config/paper-world-defaults.yml.
 
 # Show players in spectator mode.
 show-spectators: false
