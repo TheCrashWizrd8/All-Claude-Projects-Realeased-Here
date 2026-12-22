@@ -105,7 +105,7 @@ enum TestCatalog {
             .page("buddy-link", "Talk to Test Buddy", "arrow.left.arrow.right", "Send a message. Test Buddy should open. Reply from there to pass this test.") { BuddyLinkPage() },
             .page("buddy-data", "Share data with Test Buddy", "externaldrive.connected.to.line.below", "Add to the count here, then in Test Buddy. Both should show the same number.") { BuddyDataPage() },
             .page("share", "Share sheet", "square.and.arrow.up", "Share something to Test Buddy, then to another app.") { SharePage() },
-            .page("clipboard", "Copy and paste", "doc.on.clipboard", "Copy here and paste in Test Buddy, or the other way round.") { ClipboardPage() },
+            .page("clipboard", "Copy and paste", "doc.on.clipboard", "Do all three parts. You can also copy here and paste in Test Buddy.") { ClipboardPage() },
             .page("links", "Links and Shortcuts", "link", "Open other apps from here. To pass, run a shortcut that opens testapp://tap") { LinksPage() },
             .page("files-app", "Files app", "folder", "Save a file to the Files app, then open it again.") { FilesPage() },
             .page("compose", "Mail and Messages", "envelope", "Open each one. You can cancel without sending.") { ComposePage() },

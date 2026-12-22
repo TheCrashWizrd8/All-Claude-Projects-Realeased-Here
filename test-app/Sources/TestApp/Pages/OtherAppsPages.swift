@@ -73,31 +73,71 @@ struct SharePage: View {
     }
 }
 
+/// Not a Form, because iOS ignores drops onto rows of a list.
 struct ClipboardPage: View {
     @State private var text = "Copied from Test App"
-    @State private var pasted = ""
+    @State private var hasCopied = false
+    @State private var pasted: String?
+    @State private var dropped: String?
+    @State private var isOverTarget = false
 
     var body: some View {
-        Form {
-            Section("Copy") {
-                TextField("Text", text: $text)
-                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
-            }
-            Section("Paste") {
-                PasteButton(payloadType: String.self) { pasted = $0.first ?? "" }
-                if !pasted.isEmpty { Text(pasted) }
-            }
-            Section("Drag and drop") {
-                Label("Drag me", systemImage: "hand.draw").draggable("Dragged text")
-                Text(pasted.isEmpty ? "Drop here" : "Drop here too")
-                    .frame(maxWidth: .infinity, minHeight: 60)
-                    .contentShape(.rect)
-                    .dropDestination(for: String.self) { items, _ in
-                        pasted = items.first ?? ""
-                        return true
+        ScrollView {
+            VStack(spacing: 16) {
+                part("1. Copy", isDone: hasCopied) {
+                    TextField("Text", text: $text).textFieldStyle(.roundedBorder)
+                    Button("Copy", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = text
+                        hasCopied = true
                     }
+                    .buttonStyle(.borderedProminent)
+                }
+                part("2. Paste", isDone: pasted != nil) {
+                    HStack {
+                        PasteButton(payloadType: String.self) { items in
+                            Task { @MainActor in pasted = items.first }
+                        }
+                        // iOS asks before letting an app read the clipboard this way.
+                        Button("Paste and ask") { pasted = UIPasteboard.general.string }
+                            .buttonStyle(.bordered)
+                    }
+                    Text(pasted ?? "Nothing pasted yet").foregroundStyle(.secondary)
+                }
+                part("3. Drag and drop", isDone: dropped != nil) {
+                    Label("Touch and hold, then drag me", systemImage: "hand.draw")
+                        .padding()
+                        .background(.tint.opacity(0.2), in: .rect(cornerRadius: 12))
+                        .contentShape(.dragPreview, .rect(cornerRadius: 12))
+                        .draggable("Dragged text")
+                    Text(dropped ?? "Drop here")
+                        .frame(maxWidth: .infinity, minHeight: 90)
+                        .background(isOverTarget ? Color.green.opacity(0.3) : Color.gray.opacity(0.15), in: .rect(cornerRadius: 12))
+                        .dropDestination(for: String.self) { items, _ in
+                            dropped = items.first
+                            return !items.isEmpty
+                        } isTargeted: { isOverTarget = $0 }
+                }
             }
+            .padding()
         }
+    }
+
+    private func part(_ title: String, isDone: Bool, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(title).font(.headline)
+                Spacer()
+                if isDone {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .accessibilityLabel("Done")
+                }
+            }
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 16))
     }
 }
 

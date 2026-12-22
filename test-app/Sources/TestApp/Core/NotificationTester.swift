@@ -48,23 +48,29 @@ final class NotificationTester: NSObject, UNUserNotificationCenterDelegate {
         status = "Badge cleared."
     }
 
+    // These use callbacks, not async. The async versions finish on a background
+    // thread, and UIKit crashes the app when a notification button is tapped.
+
     /// Without this, iOS hides notifications while the app is open.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound, .badge])
     }
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let answer = (response as? UNTextInputNotificationResponse).map { "You replied: \($0.userText)" }
             ?? (response.actionIdentifier == "yes" ? "You tapped It works" : "You opened it")
-        await MainActor.run {
-            status = answer
+        DispatchQueue.main.async {
+            self.status = answer
             TestResults.shared.record("notifications", passed: true, note: answer)
+            completionHandler()
         }
     }
 }
