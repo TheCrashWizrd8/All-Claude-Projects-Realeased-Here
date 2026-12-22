@@ -2,6 +2,7 @@ version: 1
 bundleID: com.example.TestApp
 product: TestApp
 infoPath: TestApp-Info.plist
+iconPath: Resources/AppIcon.png
 extensions:
   - product: TestAppWidget
     infoPath: TestAppWidget-Info.plist

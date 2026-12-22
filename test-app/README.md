@@ -1,5 +1,7 @@
 # Test App
 
+<img src="Resources/AppIcon.png" alt="Test App icon: a glowing tap with ripples under a notch" width="128">
+
 A small iOS app for checking that features work on a real iPhone. It is built
 with [xtool](https://github.com/xtool-org/xtool), so it doesn't need a Mac.
 
@@ -42,6 +44,7 @@ again to renew.
 | `Sources/TestApp` | The app |
 | `Sources/TestAppWidget` | The widget and Live Activity |
 | `Sources/TestAppShared` | Live Activity data used by both |
+| `Resources/AppIcon.png` | The app icon |
 | `xtool.yml` | Bundle ID and extension settings |
 | `*-Info.plist` | App and widget settings |
 
