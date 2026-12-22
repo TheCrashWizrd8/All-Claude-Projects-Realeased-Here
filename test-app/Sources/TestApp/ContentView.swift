@@ -1,141 +1,196 @@
-import AudioToolbox
 import SwiftUI
-import UIKit
 
-/// Checks the basics on a real device: touch, haptics, saved data, the notch
-/// panel and the Live Activity.
 struct ContentView: View {
     @AppStorage("tapCount") private var tapCount = 0
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var liveActivity = LiveActivityController()
-    @State private var notifications = NotificationTester.shared
-    @State private var isNotchOpen = false
+    @State private var router = AppRouter.shared
+    @State private var results = TestResults.shared
+    @State private var search = ""
+    @State private var isConfirmingClear = false
+
+    private var sections: [TestSection] {
+        guard !search.isEmpty else { return TestCatalog.sections }
+        return TestCatalog.sections.compactMap { section in
+            let tests = section.tests.filter { $0.title.localizedCaseInsensitiveContains(search) }
+            return tests.isEmpty ? nil : TestSection(title: section.title, tests: tests)
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                Spacer()
-                counter
-                Spacer()
-                buttons
-                footer
-            }
-            .padding()
-            .navigationTitle("Test App")
-            .toolbar {
-                Button("Reset") {
-                    withAnimation { tapCount = 0 }
+            List {
+                if search.isEmpty {
+                    SummaryCard()
                 }
-                .disabled(tapCount == 0)
+                ForEach(sections) { section in
+                    Section(section.title) {
+                        ForEach(section.tests) { TestRow(test: $0) }
+                    }
+                }
+            }
+            .navigationTitle("Test App")
+            .searchable(text: $search, prompt: "Find a test")
+            .toolbar {
+                Menu("More", systemImage: "ellipsis.circle") {
+                    ShareLink("Share results", item: results.report)
+                    Button("Clear results", systemImage: "trash", role: .destructive) {
+                        isConfirmingClear = true
+                    }
+                }
+            }
+            .confirmationDialog("Clear every test result?", isPresented: $isConfirmingClear, titleVisibility: .visible) {
+                Button("Clear results", role: .destructive) { results.clear() }
+            }
+            .navigationDestination(for: String.self) { id in
+                if let test = TestCatalog.all.first(where: { $0.id == id }) {
+                    TestPage(test: test)
+                }
             }
         }
         .overlay {
-            NotchPanel(isOpen: $isNotchOpen, taps: tapCount)
+            NotchPanel(isOpen: $router.isNotchOpen, taps: tapCount)
         }
-        .statusBarHidden(isNotchOpen)
-        .onChange(of: tapCount) { _, taps in
-            Task { await liveActivity.update(taps: taps) }
-        }
-        .onOpenURL(perform: handle)
-        .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { liveActivity.refresh() }
-        }
+        .statusBarHidden(router.isNotchOpen)
+        .onOpenURL { router.open($0) }
     }
+}
 
-    /// Lets Shortcuts add taps by opening testapp://tap or testapp://tap?count=5.
-    private func handle(_ url: URL) {
-        guard url.scheme == "testapp", url.host() == "tap" else { return }
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-        let count = items?.first { $0.name == "count" }?.value.flatMap(Int.init) ?? 1
-        withAnimation { tapCount += min(max(count, 1), 100) }
-    }
+private struct SummaryCard: View {
+    @State private var results = TestResults.shared
 
-    /// Uses the basic system vibration because iOS drops UIKit's lighter
-    /// haptics on the test iPhone.
-    private func vibrate() {
-        AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-    }
-
-    private var counter: some View {
-        VStack(spacing: 8) {
-            Text("\(tapCount)")
-                .font(.system(size: 96, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .minimumScaleFactor(0.4)
-                .lineLimit(1)
-            Text(tapCount == 1 ? "tap" : "taps")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var buttons: some View {
-        VStack(spacing: 12) {
-            Button {
-                vibrate()
-                withAnimation { tapCount += 1 }
-            } label: {
-                Text("Tap me")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-
-            Button {
-                vibrate()
-            } label: {
-                Text("Test strong vibration")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-
-            Button {
-                Task { await notifications.sendTest(taps: tapCount) }
-            } label: {
-                Text("Notify me in 5 seconds")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-
-            Button {
-                if liveActivity.isRunning {
-                    Task { await liveActivity.stop() }
-                } else {
-                    liveActivity.start(taps: tapCount)
+    var body: some View {
+        let total = TestCatalog.all.count
+        Section {
+            HStack(spacing: 20) {
+                ZStack {
+                    Circle().stroke(.quaternary, lineWidth: 9)
+                    Circle()
+                        .trim(from: 0, to: Double(results.passed) / Double(total))
+                        .stroke(.green, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text("\(results.passed)")
+                        .font(.system(.title, design: .rounded, weight: .bold))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
                 }
-            } label: {
-                Text(liveActivity.isRunning ? "Stop Live Activity" : "Start Live Activity")
-                    .frame(maxWidth: .infinity)
+                .frame(width: 84, height: 84)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(results.passed) of \(total) passed")
+                        .font(.headline)
+                    Text(results.failed == 0 ? "\(total - results.passed) left to try" : "\(results.failed) failed")
+                        .foregroundStyle(results.failed == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                }
             }
-            .buttonStyle(.bordered)
+            .padding(.vertical, 6)
+            .accessibilityElement(children: .combine)
+            .animation(.default, value: results.passed)
 
             Button {
-                isNotchOpen.toggle()
+                Task { await results.runAutomatic() }
             } label: {
-                Text(isNotchOpen ? "Close notch panel" : "Open notch panel")
-                    .frame(maxWidth: .infinity)
+                Label(results.running.isEmpty ? "Run quick checks" : "Running…", systemImage: "play.fill")
             }
-            .buttonStyle(.bordered)
+            .disabled(!results.running.isEmpty)
         }
-        .controlSize(.large)
+    }
+}
+
+private struct TestRow: View {
+    let test: TestCase
+    @State private var results = TestResults.shared
+
+    var body: some View {
+        if test.isAutomatic {
+            Button {
+                Task { await results.run(test) }
+            } label: {
+                label
+            }
+            .tint(.primary)
+        } else {
+            NavigationLink(value: test.id) { label }
+        }
     }
 
-    private var footer: some View {
-        VStack(spacing: 4) {
-            if let message = liveActivity.errorMessage {
-                Text(message)
-                    .foregroundStyle(.red)
+    private var label: some View {
+        HStack {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(test.title)
+                    if let note = results.results[test.id]?.note, !note.isEmpty {
+                        Text(note)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } icon: {
+                Image(systemName: test.icon)
             }
-            if let status = notifications.status {
-                Text(status)
-                    .foregroundStyle(.secondary)
-            }
-            Text("Built with xtool · iOS \(UIDevice.current.systemVersion)")
-                .foregroundStyle(.secondary)
+            Spacer()
+            status
         }
-        .font(.footnote)
-        .multilineTextAlignment(.center)
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if results.running.contains(test.id) {
+            ProgressView()
+        } else if let result = results.results[test.id] {
+            Image(systemName: result.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(result.passed ? .green : .red)
+                .accessibilityLabel(result.passed ? "Passed" : "Failed")
+        }
+    }
+}
+
+/// Wraps each hands-on test with its steps and the two result buttons.
+private struct TestPage: View {
+    let test: TestCase
+    @Environment(\.dismiss) private var dismiss
+    @State private var results = TestResults.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(test.steps)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal)
+                .padding(.bottom, 12)
+            if case .page(let content) = test.kind {
+                content()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .navigationTitle(test.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                Button("Didn't work", systemImage: "xmark") { finish(false) }
+                    .tint(.red)
+                Button("Worked", systemImage: "checkmark") { finish(true) }
+                    .tint(.green)
+            }
+            .buttonStyle(ResultButtonStyle())
+            .padding()
+            .background(.bar)
+        }
+    }
+
+    private func finish(_ passed: Bool) {
+        results.record(test.id, passed: passed, note: "")
+        dismiss()
+    }
+}
+
+private struct ResultButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
     }
 }

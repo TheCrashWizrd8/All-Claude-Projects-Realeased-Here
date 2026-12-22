@@ -10,7 +10,7 @@ let package = Package(
     products: [
         // The main app.
         .library(name: "TestApp", targets: ["TestApp"]),
-        // The extension holding the widget and the Live Activity.
+        // The extension holding the widgets and the Live Activity.
         .library(name: "TestAppWidget", targets: ["TestAppWidget"]),
     ],
     targets: [
@@ -23,5 +23,7 @@ let package = Package(
             // code and the linker drops it all. Asking for _main keeps it.
             linkerSettings: [.unsafeFlags(["-Xlinker", "-u", "-Xlinker", "_main"])]
         ),
-    ]
+    ],
+    // Many of the system frameworks tested here call back on their own threads.
+    swiftLanguageModes: [.v5]
 )

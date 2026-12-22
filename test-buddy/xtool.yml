@@ -1,0 +1,10 @@
+version: 1
+bundleID: com.example.TestBuddy
+product: TestBuddy
+infoPath: TestBuddy-Info.plist
+entitlementsPath: TestBuddy.entitlements
+iconPath: Resources/AppIcon.png
+extensions:
+  - product: TestBuddyShare
+    infoPath: TestBuddyShare-Info.plist
+    entitlementsPath: TestBuddy.entitlements
