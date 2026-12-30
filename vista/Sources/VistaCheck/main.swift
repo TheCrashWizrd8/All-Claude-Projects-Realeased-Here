@@ -148,6 +148,8 @@ do {
     let summary = Cue(name: "w", changes: [.season: 3], seconds: 20).summary(presets: BuiltInPresets.all)
     check(summary.contains("Winter") && summary.contains("20 s"), "cue summary is readable: \(summary)")
     check(ParamFormat.timeOfDay(0.75) == "18:00", "time of day shows as a clock")
+    check(ParamFormat.season(3) == "Winter" && ParamFormat.season(0.6) == "Early summer" && ParamFormat.season(2.3) == "Late autumn"
+          && ParamFormat.season(3.97) == "Spring", "in-between seasons read as words")
     for c in SampleCues.forestYear { if let p = c.presetID { check(BuiltInPresets.named(p) != nil, "sample cue \(c.name) preset exists") } }
 }
 

@@ -47,10 +47,10 @@ final class RemoteControl {
         do {
             let l = try NWListener(using: .tcp, on: port)
             let core = self.core
-            weak var eng = engine
+            let eng = WeakEngine.optional(engine)
             l.newConnectionHandler = { conn in
                 conn.start(queue: DispatchQueue.global(qos: .userInitiated))
-                Self.readHTTP(conn, buffer: [], core: core, engine: eng)
+                Self.readHTTP(conn, buffer: [], core: core, engine: eng.engine)
             }
             l.stateUpdateHandler = { [weak self] st in
                 Task { @MainActor in
@@ -148,9 +148,9 @@ final class RemoteControl {
         if midiPort != 0 { MIDIPortDispose(midiPort); midiPort = 0 }
         if midiClient != 0 { MIDIClientDispose(midiClient); midiClient = 0 }
         guard settings.midiEnabled else { midiStatus = "Off"; return }
-        weak var eng = engine
+        let weakEng = WeakEngine.optional(engine)
         var st = MIDIClientCreateWithBlock("Vista" as CFString, &midiClient) { note in
-            if note.pointee.messageID == .msgSetupChanged { Task { @MainActor in eng?.remote?.connectMIDISources() } }
+            if note.pointee.messageID == .msgSetupChanged { Task { @MainActor in weakEng.engine?.remote?.connectMIDISources() } }
         }
         guard st == noErr else { midiStatus = "MIDI unavailable (error \(st))"; return }
         let core = self.core, bindings = self.bindings
@@ -174,7 +174,7 @@ final class RemoteControl {
             }
             guard !bytes.isEmpty else { return }
             Task { @MainActor in
-                guard let e = eng else { return }
+                guard let e = weakEng.engine else { return }
                 e.noteMIDI(Self.describe(bytes))
                 if let id = e.learnMIDI { e.learnMIDI = nil; e.learned(bytes, bindingID: id); return }
                 for c in MIDIBinding.commands(for: bytes, bindings: bindings.get) { Self.run(c, core: core) }

@@ -13,6 +13,7 @@ enum Snapshot {
     @MainActor
     static func render<V: View>(_ view: V, name: String, size: CGSize, dark: Bool, to dir: URL) {
         let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+        host.sizingOptions = []          // keep the requested size instead of growing to the content's ideal size
         host.frame = CGRect(origin: .zero, size: size)
         let win = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         win.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

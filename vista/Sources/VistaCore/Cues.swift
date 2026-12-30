@@ -38,9 +38,12 @@ public struct Cue: Codable, Identifiable, Equatable, Sendable {
 public enum ParamFormat {
     public static let seasonNames = ["Spring", "Summer", "Autumn", "Winter"]
     public static func season(_ v: Float) -> String {
-        let i = Int(v.rounded()) % 4
-        let frac = abs(v - v.rounded())
-        return frac < 0.05 ? seasonNames[i] : String(format: "%.2f", v)
+        // Between two seasons it reads "Late spring" or "Early summer".
+        let w = v.truncatingRemainder(dividingBy: 4) < 0 ? v.truncatingRemainder(dividingBy: 4) + 4 : v.truncatingRemainder(dividingBy: 4)
+        let lower = Int(w.rounded(.down)) % 4, frac = w - w.rounded(.down)
+        if frac < 0.08 { return seasonNames[lower] }
+        if frac > 0.92 { return seasonNames[(lower + 1) % 4] }
+        return frac < 0.5 ? "Late " + seasonNames[lower].lowercased() : "Early " + seasonNames[(lower + 1) % 4].lowercased()
     }
     public static func timeOfDay(_ v: Float) -> String {
         let minutes = Int((v * 24 * 60).rounded()) % (24 * 60)

@@ -367,8 +367,10 @@ float4 treeRow(float2 p, SceneIn s, SkyInfo k, float4 w, float layer, float base
             float tint = fbm(float2(dx, dy) * 9.0 / h + 7.0, 2);
             float3 autumn = vmix(leafAutumnA, leafAutumnB, saturate(hash11(c * 9.1 + layer) * 0.8 + tint * 0.5 - 0.2));
             float3 leaf = bySeason(w, leafSpring, leafSummer, autumn, float3(0.30, 0.24, 0.20)) * (0.75 + 0.5 * tint);
-            float blossom = w.x * smoothstep(0.68, 0.72, vnoise(float2(dx, dy) * 70.0 / h + 7.0));
-            leaf = vmix(leaf, float3(1.0, 0.84, 0.9), blossom * 0.85);
+            // blossom: fine flecks on the sunlit side, only in full spring
+            float bn = vnoise(float2(dx, dy) * 150.0 / h + 7.0) * 0.7 + vnoise(float2(dx, dy) * 40.0 / h + 3.0) * 0.3;
+            float blossom = w.x * w.x * smoothstep(0.62, 0.74, bn) * smoothstep(0.2, 0.6, shade);
+            leaf = vmix(leaf, float3(1.0, 0.86, 0.92), blossom * 0.7);
             col = leaf * (0.4 + 0.8 * shade);
             float3 bark = float3(0.20, 0.15, 0.11) * (0.75 + 0.25 * shade);
             col = vmix(col, bark, wood * (1.0 - leafy));

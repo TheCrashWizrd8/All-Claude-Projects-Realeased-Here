@@ -22,3 +22,10 @@ Core model in `Sources/VistaCore` (settings, 24 presets over 5 engines, mixer wi
 - Preview tool bug: `render.js` took `--single=` as the time (NaN), which made singles look broken. Fixed.
 - Mountains: face shading now comes from 2D spurs/gullies (no more vertical smears), snow reaches down gullies with rock ribs showing; storm preset no longer mixes snow into rain; fireflies only on warm-season nights (frozen lake gets snow). Contact sheet refreshed in `docs/preview-sheet.png`.
 - Mac CI: first run sat in GitHub's macOS queue ~15 min with no runner; cancelled and re-pushed so one run covers everything.
+
+## 15:20 UTC — First full Mac build green (run 52775927661)
+- GitHub Actions had a declared incident ("delays in runner group updates"); the job queued ~25 min, then ran in ~3 min.
+- Everything compiled first time on Xcode 26.3. All 24 presets rendered by Metal (`docs/metal-renders.png`) match the WebGL designs.
+- **NDI end to end:** a local NDI receiver found "Vista Check", received 1920×1080, mean brightness 90 vs 92 sent. NDI 6.4.0.2, universal, keeps NDI's signature (team W8U66ET244). App universal, ad-hoc signed, `codesign --verify` passes.
+- Snapshots of the real app (dark + light) checked: presets with Metal thumbnails, cue list, Audio with live demo-beat meters, Audio → Scene with live route meters, Output & Control with the web remote's URL. 29–30 fps on the CI VM; 1080p crossfade frame 36.5 ms on the paravirtual GPU.
+- Fixed after review: snapshot windows grew to content height; in-between seasons now read "Early summer"; coarse blossom patches looked like camouflage at 1080p; Swift 6 concurrency warnings.

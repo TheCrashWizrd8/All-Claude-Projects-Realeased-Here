@@ -249,14 +249,15 @@ final class Engine: ObservableObject {
     func makeThumbnails() {
         let presets = show.presets.filter { thumbnails[$0.id] == nil }
         guard !presets.isEmpty else { return }
-        Task.detached(priority: .utility) { [weak self] in
+        let weakSelf = WeakEngine(self)
+        Task.detached(priority: .utility) {
             guard let small = try? Renderer(width: 384, height: 216) else { return }
             for p in presets {
                 let plan = FramePlan(layers: [RenderLayer(engine: p.engine, params: p.params, opacity: 1, time: 12, seed: 17)], master: 1, audio: [:])
                 guard let f = small.renderNow(plan) else { continue }
                 let img = FrameImage.cgImage(f).map { NSImage(cgImage: $0, size: NSSize(width: 192, height: 108)) }
                 f.release()
-                if let img { await MainActor.run { self?.thumbnails[p.id] = img } }
+                if let img { await MainActor.run { weakSelf.engine?.thumbnails[p.id] = img } }
             }
         }
     }
@@ -283,4 +284,11 @@ final class Meters: ObservableObject {
     @Published var audio: [String: AudioFeatures] = [:]
     @Published var mod: [String: Float] = [:]
     @Published var fps: Double = 0
+}
+
+/// Lets background work refer to the engine without keeping it alive.
+final class WeakEngine: @unchecked Sendable {
+    weak var engine: Engine?
+    init(_ e: Engine?) { engine = e }
+    static func optional(_ e: Engine?) -> WeakEngine { WeakEngine(e) }
 }
