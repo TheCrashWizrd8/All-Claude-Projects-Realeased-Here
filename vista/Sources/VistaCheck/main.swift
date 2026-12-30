@@ -9,6 +9,26 @@ if CommandLine.arguments.contains("--dump-presets") {
     print(String(decoding: try! JSONEncoder().encode(out), as: UTF8.self))
     exit(0)
 }
+// `swift run VistaCheck --repl`: the real show logic behind a line protocol, for testing the web remote off-Mac.
+// Each input line is a web command as JSON ({"address": "/vista/go", "args": [], "numbers": []}); each output line is the
+// state snapshot the app would serve at /api/state. An empty line just prints the state.
+if CommandLine.arguments.contains("--repl") {
+    var st = VistaState(show: Show())
+    var clock = 100.0
+    _ = st.frame(at: clock, audio: [:])
+    func emit() { print(String(decoding: try! JSONEncoder().encode(StateSnapshot(st)), as: UTF8.self)); fflush(stdout) }
+    emit()
+    while let line = readLine() {
+        clock += 0.5
+        if let data = line.data(using: .utf8), !line.isEmpty,
+           let cmd = try? JSONDecoder().decode(WebCommand.self, from: data), let c = ControlCommand.parse(cmd.message) {
+            st.perform(c, at: clock)
+        }
+        _ = st.frame(at: clock, audio: [:])
+        emit()
+    }
+    exit(0)
+}
 var failures = 0, passes = 0
 func check(_ ok: Bool, _ what: String, file: String = #file, line: Int = #line) {
     if ok { passes += 1 } else { failures += 1; print("FAIL \(what)  (line \(line))") }
