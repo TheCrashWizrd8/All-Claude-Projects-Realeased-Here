@@ -88,7 +88,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Vista-dmg
-          path: vista/Vista.dmg
+          path: |
+            vista/Vista.dmg
+            vista/Vista.zip
+            vista/latest.json
 
       - name: Publish as a release (direct download link)
         if: github.ref == 'refs/heads/main'

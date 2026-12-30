@@ -32,3 +32,7 @@ Core model in `Sources/VistaCore` (settings, 24 presets over 5 engines, mixer wi
 
 ## 15:21 UTC — Hourly check-in
 - M1–M9 done; M10 (final run → merge to main → release check) waiting on run 52776824127, queued for a macOS runner (GitHub Actions incident still open).
+
+## 16:45 UTC — Release blocked by GitHub Mac capacity
+- Merged to main (fast-forward, 326455c). The main release run was cancelled 5 times, each after 15 min: "The job was not acquired by Runner of type hosted even after multiple attempts … capacity constraints … macOS arm64". Branch runs of the same commit succeeded when they happened to get a Mac.
+- Workaround: every build now keeps Vista.zip and latest.json with the DMG, so the release can be published from whichever run gets a Mac first. The automatic release step on main is unchanged.
