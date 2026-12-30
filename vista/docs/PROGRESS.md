@@ -29,3 +29,6 @@ Core model in `Sources/VistaCore` (settings, 24 presets over 5 engines, mixer wi
 - **NDI end to end:** a local NDI receiver found "Vista Check", received 1920×1080, mean brightness 90 vs 92 sent. NDI 6.4.0.2, universal, keeps NDI's signature (team W8U66ET244). App universal, ad-hoc signed, `codesign --verify` passes.
 - Snapshots of the real app (dark + light) checked: presets with Metal thumbnails, cue list, Audio with live demo-beat meters, Audio → Scene with live route meters, Output & Control with the web remote's URL. 29–30 fps on the CI VM; 1080p crossfade frame 36.5 ms on the paravirtual GPU.
 - Fixed after review: snapshot windows grew to content height; in-between seasons now read "Early summer"; coarse blossom patches looked like camouflage at 1080p; Swift 6 concurrency warnings.
+
+## 15:21 UTC — Hourly check-in
+- M1–M9 done; M10 (final run → merge to main → release check) waiting on run 52776824127, queued for a macOS runner (GitHub Actions incident still open).
