@@ -192,10 +192,12 @@ float lightShafts(float2 p, SkyInfo k, float t) {
 float3 particleLayer(float2 p, float t, float amount, float windX, float4 w, float night, float3 sunCol, float3 base) {
     float3 c = base;
     if (amount < 0.01) { return c; }
+    // Fireflies belong to warm nights: none in winter, fewer in autumn. Winter nights keep their (dimmer) snow.
+    float nf = night * (1.0 - w.w) * (1.0 - 0.6 * w.z);
     for (int L = 0; L < 3; L++) {
         float fl = float(L);
         float scale = 5.0 + fl * 4.0;
-        float fall = (0.12 + 0.05 * fl) * (1.0 - night * 0.9) * (1.0 - w.y * 0.7) + w.w * 0.05;
+        float fall = (0.12 + 0.05 * fl) * (1.0 - nf * 0.9) * (1.0 - w.y * 0.7) + w.w * 0.05;
         float2 q = p * scale + float2(t * windX * (0.6 + fl * 0.3), t * fall * scale * 0.5);
         q.x += sin(q.y * 0.7 + t * 0.8) * 0.3;
         float2 cell = floor(q); float2 f = fract(q) - 0.5;
@@ -218,9 +220,9 @@ float3 particleLayer(float2 p, float t, float amount, float windX, float4 w, flo
         // fireflies replace the rest at night
         float blink = smoothstep(0.55, 1.0, sin(t * (1.3 + r) + r * 40.0));
         float fly = smoothstep(0.07, 0.0, length(d)) * blink;
-        col = mix(col, float3(0.85, 1.0, 0.35), night);
-        alpha = mix(alpha, fly * 0.9 + smoothstep(0.3, 0.0, length(d)) * blink * 0.25, night);
-        c = mix(c, col, saturate(alpha) * (1.0 - night)) + col * saturate(alpha) * night;
+        col = mix(col * (1.0 - 0.35 * night), float3(0.85, 1.0, 0.35), nf);
+        alpha = mix(alpha, fly * 0.9 + smoothstep(0.3, 0.0, length(d)) * blink * 0.25, nf);
+        c = mix(c, col, saturate(alpha) * (1.0 - nf)) + col * saturate(alpha) * nf;
     }
     return c;
 }
@@ -466,25 +468,30 @@ float3 forest(float2 uv, SceneIn s) {
 // (slopeB, positive = ridge rising to the right), with gullies, a jagged snowcap and snow streaks.
 float3 mountainFace(float x, float y, float top, float base, float amp, float L, float snowLine, float slopeB, SceneIn s, SkyInfo k, float4 w, float vegetation) {
     float sunDir = clamp((k.sunPos.x - x) * 1.2, -1.0, 1.0);
-    float face = clamp(-slopeB * 3.5 * sunDir, -1.0, 1.0);                // faces turned towards the sun are lit
-    float gullyWarp = vnoise(float2(x * 4.0, y * 2.0) + L * 3.0) * 0.8;
-    float gully = vnoise(float2(x * 16.0 + gullyWarp * 4.0, y * 3.0 + L * 9.0));
-    float lit = 0.62 + 0.38 * face + (gully - 0.5) * 0.05;
-    float ridgeGlow = smoothstep(0.025, 0.0, top - y) * 0.15 * max(sunDir, 0.0);
+    float depthBelow = top - y;
+    // Spurs and gullies run down the face from the ridge. Their sideways slope decides which side the sun lights,
+    // so the face reads as rock ribs instead of a flat cut-out.
+    float2 q = float2(x * 9.0 + L * 5.3 + s.seed * 0.37, depthBelow * 5.0 + x * 1.3);
+    float sp = ridged(q, 4);
+    float spX = ridged(q + float2(0.06, 0.0), 4) - ridged(q - float2(0.06, 0.0), 4);
+    float nearRidge = smoothstep(amp * 0.35, 0.0, depthBelow);
+    float face = clamp(-slopeB * 3.5 * sunDir * nearRidge - spX * 2.2 * sunDir, -1.0, 1.0);
+    float lit = 0.6 + 0.4 * face - (1.0 - sp) * 0.12;
+    float ridgeGlow = smoothstep(0.025, 0.0, depthBelow) * 0.15 * max(sunDir, 0.0);
     float alt = (y - base) / amp;
     float jag = (vnoise(float2(x * 22.0, y * 6.0 + L)) - 0.5) * 0.25;
-    // snowcap hugging the ridge: thicker on tall peaks and in winter, ragged lower edge
+    // Snow: a cap that reaches down the gullies in fingers, with dark ribs of rock showing through lower down.
     float tall = saturate((top - base) / amp);
-    float depthBelow = top - y;
-    float cap = amp * (0.06 + snowLine) * (0.35 + 0.9 * tall * tall) * (0.7 + 0.6 * vnoise(float2(x * 9.0, L * 3.0)));
-    float rag = (vnoise(float2(x * 34.0, y * 16.0)) - 0.5) * cap * 0.7;
-    float snow = smoothstep(cap + rag, cap * 0.8 + rag, depthBelow);
-    snow = max(snow, smoothstep(0.66, 0.82, gully) * smoothstep(cap * 2.4, cap, depthBelow) * 0.85);
-    float3 rock = mix(float3(0.42, 0.40, 0.42), float3(0.32, 0.29, 0.28), fbm(float2(x * 5.0, y * 9.0) + L, 3));
+    float cap = amp * (0.06 + snowLine) * (0.35 + 0.9 * tall * tall) * (0.75 + 0.5 * vnoise(float2(x * 7.0, L * 3.0)));
+    float reach = cap * (0.4 + 1.2 * (1.0 - sp));
+    float rag = (vnoise(float2(x * 40.0, y * 24.0)) - 0.5) * cap * 0.35;
+    float snow = smoothstep(reach + rag, reach * 0.82 + rag, depthBelow);
+    snow *= 1.0 - smoothstep(0.5, 0.72, sp) * smoothstep(cap * 0.08, cap * 0.45, depthBelow) * 0.9;
+    float3 rock = mix(float3(0.42, 0.40, 0.42), float3(0.30, 0.27, 0.26), fbm(float2(x * 5.0, y * 9.0) + L, 3));
     float3 veg = bySeason(w, float3(0.26, 0.42, 0.18), float3(0.14, 0.30, 0.12), float3(0.52, 0.34, 0.12), float3(0.55, 0.58, 0.62));
     float vegAmt = smoothstep(0.45, 0.1, alt + jag) * vegetation;
     float3 surf = mix(rock, veg, vegAmt) * lit;
-    float3 snowCol = mix(float3(0.62, 0.70, 0.86), float3(0.97, 0.98, 1.0), saturate(0.5 + 0.6 * face));
+    float3 snowCol = mix(float3(0.50, 0.58, 0.78), float3(0.98, 0.98, 1.0), saturate(0.4 + 0.8 * face));
     float3 m = mix(surf, snowCol, snow) + ridgeGlow;
     m *= k.lightCol;
     return mix(m, m * k.sunCol * 1.35, k.golden * 0.6 * saturate(0.5 + face));

@@ -59,7 +59,7 @@ public enum BuiltInPresets {
         p("mountains-alpine-sunrise", "Alpine Sunrise", .mountains, [.season: 1, .timeOfDay: 0.27, .glow: 0.85, .rays: 0.6, .fog: 0.5, .clouds: 0.3]),
         p("mountains-snow-peaks", "Snow Peaks", .mountains, [.season: 3, .timeOfDay: 0.5, .glow: 0.75, .rays: 0.2, .fog: 0.3, .clouds: 0.4]),
         p("mountains-blue-ridge", "Blue Ridge Evening", .mountains, [.season: 1.5, .timeOfDay: 0.76, .glow: 0.6, .rays: 0.3, .fog: 0.75, .clouds: 0.2, .density: 0.7]),
-        p("mountains-storm", "Mountain Storm", .mountains, [.season: 2.4, .timeOfDay: 0.55, .wind: 0.8, .glow: 0.3, .fog: 0.5, .clouds: 0.95, .precipitation: 0.7, .saturation: 0.7]),
+        p("mountains-storm", "Mountain Storm", .mountains, [.season: 2.0, .timeOfDay: 0.55, .wind: 0.8, .glow: 0.3, .fog: 0.5, .clouds: 0.95, .precipitation: 0.7, .saturation: 0.7]),
         // Sky
         p("sky-golden-hour", "Golden Hour Clouds", .sky, [.timeOfDay: 0.72, .wind: 0.3, .glow: 0.9, .rays: 0.7, .clouds: 0.6]),
         p("sky-starry-night", "Starry Night", .sky, [.timeOfDay: 0.0, .wind: 0.1, .glow: 0.2, .clouds: 0.15, .particles: 0.8]),

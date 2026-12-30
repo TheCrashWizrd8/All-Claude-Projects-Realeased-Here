@@ -3,7 +3,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 (async () => {
-  const [presetsFile, outDir, timeArg] = process.argv.slice(2);
+  const [presetsFile, outDir, timeArg] = process.argv.slice(2).filter(a => !a.startsWith('--'));
   const time = parseFloat(timeArg || '12');
   const singles = (process.argv.find(a => a.startsWith('--single=')) || '').replace('--single=', '').split(',').filter(Boolean);
   const sizeArg = (process.argv.find(a => a.startsWith('--size=')) || '--size=960x540').replace('--size=', '').split('x').map(Number);
