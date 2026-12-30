@@ -36,3 +36,8 @@ Core model in `Sources/VistaCore` (settings, 24 presets over 5 engines, mixer wi
 ## 16:45 UTC — Release blocked by GitHub Mac capacity
 - Merged to main (fast-forward, 326455c). The main release run was cancelled 5 times, each after 15 min: "The job was not acquired by Runner of type hosted even after multiple attempts … capacity constraints … macOS arm64". Branch runs of the same commit succeeded when they happened to get a Mac.
 - Workaround: every build now keeps Vista.zip and latest.json with the DMG, so the release can be published from whichever run gets a Mac first. The automatic release step on main is unchanged.
+
+## 17:10 UTC — Done: released
+- Main run 52794376850 got a Mac on a re-run and passed every step (logic, Metal renders, NDI loopback, build, snapshots).
+- `vista-latest` is live: Vista.dmg (9.1 MB), Vista.zip, latest.json (version 1.14). Public download links checked.
+- Left for the real iMac: ProPresenter picking up "Vista" as an NDI video input, macOS permission prompts (Local Network, mic, audio capture), and performance on the M4.
