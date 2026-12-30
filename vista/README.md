@@ -106,4 +106,6 @@ Settings for `/vista/param/<name>` and `/vista/fader/<name>`: `season timeofday 
 
 ## Credits and licences
 
-NDI® is a registered trademark of Vizrt NDI AB. Learn more at [ndi.video](https://ndi.video/). Vista is not affiliated with Vizrt or Renewed Vision (ProPresenter). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Vista itself is covered by this repository's [LICENSE](../LICENSE).
+NDI® is a registered trademark of Vizrt NDI AB. Learn more at [ndi.video](https://ndi.video/). Vista is not affiliated with Vizrt or Renewed Vision (ProPresenter).
+
+**NDI components:** the NDI® runtime inside Vista.app is not covered by this repository's licence. It is provided by Vizrt NDI AB under its own terms (no modification or reverse engineering, no warranty, export compliance), set out in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The library is downloaded from its publisher when the app is built and is never stored in this repository. Vista's own code is covered by this repository's [LICENSE](../LICENSE).

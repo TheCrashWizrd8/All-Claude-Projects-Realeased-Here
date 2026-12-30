@@ -74,7 +74,7 @@ final class Engine: ObservableObject {
     }
 
     func start() {
-        AudioHub.requestMicrophoneAccess()
+        requestMicIfNeeded(show.sources)
         audioHub.apply(show.sources)
         ndi.configure(enabled: show.output.ndiEnabled, name: show.output.ndiName, fps: show.output.fps)
         startFrameClock()
@@ -188,7 +188,13 @@ final class Engine: ObservableObject {
     func setRoutes(_ r: [ModRoute]) { core.with { $0.setRoutes(r) }; show = core.with { $0.show }; scheduleAutosave() }
     func setReactivity(_ v: Float) { perform(.reactivity(v)) }
 
+    /// Only ask for microphone access once a real audio input is in use (the demo beat and ProPresenter tap don't need it).
+    private func requestMicIfNeeded(_ list: [AudioSourceConfig]) {
+        if list.contains(where: { $0.enabled && $0.kind == .device }) { AudioHub.requestMicrophoneAccess() }
+    }
+
     func setSources(_ list: [AudioSourceConfig]) {
+        requestMicIfNeeded(list)
         edit { $0.sources = list }
         audioHub.apply(list)
     }
@@ -222,6 +228,7 @@ final class Engine: ObservableObject {
         core.with { st in st = VistaState(show: s) }
         show = s; showURL = url; transitionSeconds = s.defaultTransition
         UserDefaults.standard.set(url?.path, forKey: "showPath")
+        requestMicIfNeeded(s.sources)
         audioHub.apply(s.sources)
         ndi.configure(enabled: s.output.ndiEnabled, name: s.output.ndiName, fps: s.output.fps)
         remote?.apply(s.control)

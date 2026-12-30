@@ -104,6 +104,9 @@ final class AudioHub: @unchecked Sendable {
                 r.capture = DemoCapture(bpm: Double(c.demoBPM), sink: sink)
             case .device:
                 guard !c.deviceUID.isEmpty else { throw CaptureError("Choose an input device.") }
+                if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+                    throw CaptureError("Waiting for permission to hear audio inputs. Click Allow when macOS asks.")
+                }
                 guard AVCaptureDevice.authorizationStatus(for: .audio) != .denied else {
                     throw CaptureError("Vista isn't allowed to hear audio inputs. Turn it on in System Settings → Privacy & Security → Microphone.")
                 }
@@ -117,7 +120,7 @@ final class AudioHub: @unchecked Sendable {
         } catch {
             r.capture = nil
             let msg = error.localizedDescription
-            r.status = (msg.contains("isn't playing") || msg.contains("isn't connected")) ? .waiting(msg) : .failed(msg)
+            r.status = (msg.hasPrefix("Waiting") || msg.contains("isn't playing") || msg.contains("isn't connected")) ? .waiting(msg) : .failed(msg)
         }
         sources.with { $0[c.id] = r }
     }
