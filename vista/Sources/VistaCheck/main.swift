@@ -2,6 +2,13 @@ import Foundation
 import VistaCore
 
 // Offline checks for Vista's logic. Runs on Linux and macOS without XCTest: `swift run VistaCheck`.
+// `swift run VistaCheck --dump-presets` prints every preset as JSON (used by tools/preview).
+if CommandLine.arguments.contains("--dump-presets") {
+    struct Out: Encodable { let id: String; let name: String; let engine: Int; let p: [Float] }
+    let out = BuiltInPresets.all.map { Out(id: $0.id, name: $0.name, engine: $0.engine.rawValue, p: $0.params.values) }
+    print(String(decoding: try! JSONEncoder().encode(out), as: UTF8.self))
+    exit(0)
+}
 var failures = 0, passes = 0
 func check(_ ok: Bool, _ what: String, file: String = #file, line: Int = #line) {
     if ok { passes += 1 } else { failures += 1; print("FAIL \(what)  (line \(line))") }

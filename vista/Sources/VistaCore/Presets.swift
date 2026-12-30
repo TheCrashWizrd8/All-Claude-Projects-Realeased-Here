@@ -42,13 +42,13 @@ public enum BuiltInPresets {
 
     public static let all: [Preset] = [
         // Forest
-        p("forest-spring-morning", "Spring Morning", .forest, [.season: 0, .timeOfDay: 0.33, .wind: 0.3, .glow: 0.75, .rays: 0.55, .fog: 0.35, .particles: 0.35, .clouds: 0.2]),
-        p("forest-summer", "Summer Forest", .forest, [.season: 1, .timeOfDay: 0.48, .wind: 0.35, .glow: 0.85, .rays: 0.35, .fog: 0.15, .particles: 0.15, .clouds: 0.3]),
-        p("forest-autumn-gold", "Autumn Gold", .forest, [.season: 2, .timeOfDay: 0.6, .wind: 0.45, .glow: 0.8, .rays: 0.45, .fog: 0.25, .particles: 0.6, .clouds: 0.25]),
-        p("forest-winter-snow", "Winter Snowfall", .forest, [.season: 3, .timeOfDay: 0.45, .wind: 0.2, .glow: 0.5, .rays: 0.1, .fog: 0.45, .precipitation: 0.6, .particles: 0, .clouds: 0.8, .saturation: 0.8]),
-        p("forest-sunset", "Forest Sunset", .forest, [.season: 1.6, .timeOfDay: 0.73, .wind: 0.25, .glow: 0.9, .rays: 0.8, .fog: 0.3, .particles: 0.3, .clouds: 0.35]),
-        p("forest-misty-dawn", "Misty Dawn", .forest, [.season: 0.6, .timeOfDay: 0.27, .wind: 0.15, .glow: 0.55, .rays: 0.4, .fog: 0.85, .particles: 0.1, .clouds: 0.4, .saturation: 0.8]),
-        p("forest-firefly-night", "Firefly Night", .forest, [.season: 1.2, .timeOfDay: 0.95, .wind: 0.15, .glow: 0.3, .rays: 0, .fog: 0.35, .particles: 0.8, .clouds: 0.1]),
+        p("forest-spring-morning", "Spring Morning", .forest, [.water: 0, .season: 0, .timeOfDay: 0.33, .wind: 0.3, .glow: 0.75, .rays: 0.55, .fog: 0.35, .particles: 0.35, .clouds: 0.2]),
+        p("forest-summer", "Summer Forest", .forest, [.water: 0, .season: 1, .timeOfDay: 0.48, .wind: 0.35, .glow: 0.85, .rays: 0.35, .fog: 0.15, .particles: 0.15, .clouds: 0.3]),
+        p("forest-autumn-gold", "Autumn Gold", .forest, [.water: 0, .season: 2, .timeOfDay: 0.6, .wind: 0.45, .glow: 0.8, .rays: 0.45, .fog: 0.25, .particles: 0.6, .clouds: 0.25]),
+        p("forest-winter-snow", "Winter Snowfall", .forest, [.water: 0, .season: 3, .timeOfDay: 0.45, .wind: 0.2, .glow: 0.5, .rays: 0.1, .fog: 0.45, .precipitation: 0.6, .particles: 0, .clouds: 0.8, .saturation: 0.8]),
+        p("forest-sunset", "Forest Sunset", .forest, [.water: 0, .season: 1.6, .timeOfDay: 0.73, .wind: 0.25, .glow: 0.9, .rays: 0.8, .fog: 0.3, .particles: 0.3, .clouds: 0.35]),
+        p("forest-misty-dawn", "Misty Dawn", .forest, [.water: 0, .season: 0.6, .timeOfDay: 0.27, .wind: 0.15, .glow: 0.55, .rays: 0.4, .fog: 0.85, .particles: 0.1, .clouds: 0.4, .saturation: 0.8]),
+        p("forest-firefly-night", "Firefly Night", .forest, [.water: 0, .season: 1.2, .timeOfDay: 0.95, .wind: 0.15, .glow: 0.3, .rays: 0, .fog: 0.35, .particles: 0.8, .clouds: 0.1]),
         p("forest-river", "Forest Stream", .forest, [.season: 1, .timeOfDay: 0.4, .wind: 0.3, .glow: 0.75, .rays: 0.5, .fog: 0.25, .water: 1, .particles: 0.2]),
         // Lake
         p("lake-still-dawn", "Still Lake Dawn", .lake, [.season: 0.5, .timeOfDay: 0.28, .wind: 0.08, .glow: 0.7, .rays: 0.3, .fog: 0.55, .water: 0.3, .clouds: 0.3]),

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Vista preview</title></head>
+<body style="margin:0;background:#111">
+<canvas id="gl" width="960" height="540"></canvas>
+<canvas id="sheet"></canvas>
+<script>
+// Renders presets with the WebGL build of the scene shaders. Driven by tools/preview/render.js.
+const gl = document.getElementById('gl').getContext('webgl2', {preserveDrawingBuffer: true});
+let prog, loc = {};
+function setup(fragSrc) {
+  const vs = gl.createShader(gl.VERTEX_SHADER);
+  gl.shaderSource(vs, `#version 300 es
+  void main(){ vec2 xy = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(xy*2.0-1.0, 0.0, 1.0); }`);
+  gl.compileShader(vs);
+  const fs = gl.createShader(gl.FRAGMENT_SHADER);
+  gl.shaderSource(fs, fragSrc); gl.compileShader(fs);
+  if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) return 'COMPILE: ' + gl.getShaderInfoLog(fs);
+  prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return 'LINK: ' + gl.getProgramInfoLog(prog);
+  gl.useProgram(prog);
+  for (const n of ['u_p','u_time','u_seed','u_aspect','u_engine','u_res']) loc[n] = gl.getUniformLocation(prog, n);
+  return 'ok';
+}
+function draw(preset, time, w, h) {
+  const c = gl.canvas; c.width = w; c.height = h; gl.viewport(0, 0, w, h);
+  const p = preset.p.slice(); while (p.length < 24) p.push(0);
+  gl.uniform1fv(loc.u_p, new Float32Array(p));
+  gl.uniform1f(loc.u_time, time); gl.uniform1f(loc.u_seed, 17.0);
+  gl.uniform1f(loc.u_aspect, w / h); gl.uniform1f(loc.u_engine, preset.engine);
+  gl.uniform2f(loc.u_res, w, h);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.finish();
+}
+// One labelled grid of every preset.
+function sheet(presets, time, cols, w, h) {
+  const s = document.getElementById('sheet');
+  const rows = Math.ceil(presets.length / cols);
+  s.width = cols * w; s.height = rows * h;
+  const x = s.getContext('2d');
+  presets.forEach((pr, i) => {
+    draw(pr, time, w, h);
+    x.drawImage(gl.canvas, (i % cols) * w, Math.floor(i / cols) * h);
+    x.fillStyle = 'rgba(0,0,0,0.55)'; x.fillRect((i % cols) * w, Math.floor(i / cols) * h, w, 22);
+    x.fillStyle = '#fff'; x.font = '15px sans-serif';
+    x.fillText((i + 1) + '. ' + pr.name, (i % cols) * w + 6, Math.floor(i / cols) * h + 16);
+  });
+  return s.toDataURL('image/png');
+}
+function single(preset, time, w, h) { draw(preset, time, w, h); return gl.canvas.toDataURL('image/png'); }
+</script></body></html>
