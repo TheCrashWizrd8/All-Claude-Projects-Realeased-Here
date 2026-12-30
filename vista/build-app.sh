@@ -27,6 +27,16 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Framewor
 cp "$BIN/Vista" "$APP/Contents/MacOS/Vista"
 cp THIRD-PARTY-NOTICES.md "$APP/Contents/Resources/"
 
+# App icon from Resources/AppIcon.png (1024 px). Skipped, not fatal, if the tools aren't there.
+if [[ -f Resources/AppIcon.png ]] && command -v iconutil >/dev/null; then
+  ICONSET=build/AppIcon.iconset; mkdir -p "$ICONSET"
+  for s in 16 32 128 256 512; do
+    sips -z $s $s Resources/AppIcon.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+    sips -z $((s*2)) $((s*2)) Resources/AppIcon.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns" || echo "warning: icon not made"
+fi
+
 if [[ -n "${NDI_DYLIB:-}" && -f "$NDI_DYLIB" ]]; then
   cp "$NDI_DYLIB" "$APP/Contents/Frameworks/libndi.dylib"
   LIC="$(dirname "$NDI_DYLIB")/libndi_licenses.txt"
@@ -44,6 +54,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>Vista</string>
   <key>CFBundleDisplayName</key><string>Vista</string>
   <key>CFBundleExecutable</key><string>Vista</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>${BUILD}</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
