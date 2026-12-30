@@ -1,0 +1,7 @@
+.build/
+build/
+*.dmg
+*.zip
+latest.json
+ndi-sdk/
+render-out/
