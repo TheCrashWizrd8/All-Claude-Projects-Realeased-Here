@@ -27,7 +27,7 @@ struct MainView: View {
                 .padding(12)
             }
             Divider()
-            StatusBar()
+            StatusBar(m: e.meters)
         }
     }
 }
@@ -43,9 +43,7 @@ struct TopBar: View {
             }
             .frame(width: 170, alignment: .leading)
             NDIPill()
-            Text(String(format: "%.0f fps", e.fps))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(e.fps < Double(e.show.output.fps) * 0.85 && e.fps > 0 ? .orange : .secondary)
+            FPSLabel(m: e.meters, target: e.show.output.fps)
             Spacer()
             Toggle(isOn: Binding(get: { e.blackout }, set: { e.perform(.blackout($0)) })) { Text("Blackout") }
                 .toggleStyle(.button).tint(.red)
@@ -141,12 +139,24 @@ struct PreviewPanel: View {
     }
 }
 
+struct FPSLabel: View {
+    @ObservedObject var m: Meters
+    let target: Int
+    var body: some View {
+        Text(String(format: "%.0f fps", m.fps))
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(m.fps < Double(target) * 0.85 && m.fps > 0 ? .orange : .secondary)
+            .help("Frames Vista is drawing per second")
+    }
+}
+
 struct StatusBar: View {
     @EnvironmentObject var e: Engine
+    @ObservedObject var m: Meters
     var body: some View {
         HStack(spacing: 12) {
             ForEach(e.show.sources.filter(\.enabled)) { s in
-                let f = e.audio[s.id] ?? AudioFeatures()
+                let f = m.audio[s.id] ?? AudioFeatures()
                 HStack(spacing: 4) {
                     Circle().fill((e.audioStatus[s.id] ?? .off).ok ? (f.active ? Color.green : Color.secondary) : Color.orange).frame(width: 7, height: 7)
                     Text(s.name).font(.caption).lineLimit(1)

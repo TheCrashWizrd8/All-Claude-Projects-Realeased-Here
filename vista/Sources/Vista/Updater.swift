@@ -50,7 +50,7 @@ final class Updater: ObservableObject {
                 let (download, _) = try await URLSession.shared.download(from: zipURL)
                 state = .installing
                 try await Task.detached { try Self.replaceApp(at: appURL, withZip: download) }.value
-                stopAudio()                                          // tells the watchdog this is a clean stop (no failover)
+                stopAudio()                                          // stops output cleanly and saves the show
                 Self.relaunch(appURL)
             } catch { state = .failed(error.localizedDescription) }
         }
@@ -79,7 +79,7 @@ final class Updater: ObservableObject {
         p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\" --args --autostart",
                        appURL.path, String(ProcessInfo.processInfo.processIdentifier)]
         try? p.run()
-        DispatchQueue.main.async { NSApp.terminate(nil); DispatchQueue.main.asyncAfter(deadline: .now() + 2) { exit(0) } }
+        DispatchQueue.main.async { AppDelegate.skipQuitConfirmation = true; NSApp.terminate(nil); DispatchQueue.main.asyncAfter(deadline: .now() + 2) { exit(0) } }
     }
 
     nonisolated private static func run(_ tool: String, _ args: [String]) throws {

@@ -20,10 +20,7 @@ final class Engine: ObservableObject {
     @Published private(set) var transitioning = false
     @Published private(set) var progress: Float = 1
     @Published private(set) var log: [String] = []
-    @Published private(set) var audio: [String: AudioFeatures] = [:]
     @Published private(set) var audioStatus: [String: AudioHub.Status] = [:]
-    @Published private(set) var modOutputs: [String: Float] = [:]
-    @Published private(set) var fps: Double = 0
     @Published private(set) var ndiState: NDIOutput.State = .off
     @Published private(set) var ndiConnections = 0
     @Published private(set) var renderError: String?
@@ -33,6 +30,9 @@ final class Engine: ObservableObject {
     @Published private(set) var dirty = false
     @Published var learnMIDI: String?          // binding id waiting for a MIDI message
     @Published private(set) var lastMIDI = ""
+
+    /// Fast-changing values (meters, fps) live in their own object so only the meters redraw 15×/s, not the whole window.
+    let meters = Meters()
 
     // MARK: Machinery
     let core: Locked<VistaState>
@@ -121,8 +121,8 @@ final class Engine: ObservableObject {
         if tr != transitioning { transitioning = tr }
         if abs(pr - progress) > 0.005 || (pr == 1) != (progress == 1) { progress = pr }
         if lg != log { log = lg }
-        audio = audioHub.features()
-        modOutputs = mo
+        meters.audio = audioHub.features()
+        meters.mod = mo
         var st: [String: AudioHub.Status] = [:]
         for s in show.sources { st[s.id] = s.enabled ? audioHub.status(s.id) : .off }
         if st != audioStatus { audioStatus = st }
@@ -131,7 +131,7 @@ final class Engine: ObservableObject {
         let now = CACurrentMediaTime()
         if now - lastFPSCheck >= 1 {
             let n = frameCount.with { c -> Int in let v = c; c = 0; return v }
-            fps = Double(n) / (now - lastFPSCheck)
+            meters.fps = Double(n) / (now - lastFPSCheck)
             lastFPSCheck = now
         }
         // Keep the show in step with things the state changed itself (cue position, reactivity, remote edits).
@@ -268,4 +268,12 @@ final class Engine: ObservableObject {
         ndi.configure(enabled: false, name: "", fps: 30)
         audioHub.apply([])
     }
+}
+
+/// Meters and frame rate, published separately from the show so they can refresh often without redrawing everything.
+@MainActor
+final class Meters: ObservableObject {
+    @Published var audio: [String: AudioFeatures] = [:]
+    @Published var mod: [String: Float] = [:]
+    @Published var fps: Double = 0
 }

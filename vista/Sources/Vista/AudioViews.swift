@@ -61,7 +61,6 @@ struct SourceCard: View {
     let remove: () -> Void
 
     var body: some View {
-        let f = e.audio[source.id] ?? AudioFeatures()
         let status = e.audioStatus[source.id] ?? .off
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -69,7 +68,7 @@ struct SourceCard: View {
                 TextField("Name", text: bind(\.name)).textFieldStyle(.plain).font(.headline).frame(maxWidth: 220)
                 Text(kindName).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                StatusDot(status: status, enabled: source.enabled, active: f.active)
+                StatusDot(m: e.meters, id: source.id, status: status, enabled: source.enabled)
                 Button(role: .destructive) { remove() } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
             }
             if source.enabled, !status.ok, status != .off {
@@ -105,16 +104,7 @@ struct SourceCard: View {
                     Text("\(Int(source.demoBPM)) BPM").font(.caption.monospacedDigit())
                 }
             }
-            HStack(spacing: 14) {
-                LabeledMeter(label: "Level", value: f.level)
-                LabeledMeter(label: "Bass", value: f.bass, color: .orange)
-                LabeledMeter(label: "Mids", value: f.mid, color: .yellow)
-                LabeledMeter(label: "Treble", value: f.treble, color: .cyan)
-                VStack(spacing: 2) {
-                    Circle().fill(Color.pink.opacity(Double(0.15 + 0.85 * f.beat))).frame(width: 14, height: 14)
-                    Text(f.bpm > 0 ? "\(Int(f.bpm.rounded()))" : "beat").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                }
-            }
+            SourceMeterRow(m: e.meters, id: source.id)
             HStack(spacing: 14) {
                 SliderField(label: "Trim", value: bind(\.gainDB), range: -24...24, format: { String(format: "%+.0f dB", $0) })
                 SliderField(label: "Silence below", value: bind(\.gateDB), range: -80...(-20), format: { String(format: "%.0f dB", $0) })
@@ -150,11 +140,37 @@ struct SourceCard: View {
     }
 }
 
+struct SourceMeterRow: View {
+    @ObservedObject var m: Meters
+    let id: String
+    var body: some View {
+        let f = m.audio[id] ?? AudioFeatures()
+        HStack(spacing: 14) {
+            LabeledMeter(label: "Level", value: f.level)
+            LabeledMeter(label: "Bass", value: f.bass, color: .orange)
+            LabeledMeter(label: "Mids", value: f.mid, color: .yellow)
+            LabeledMeter(label: "Treble", value: f.treble, color: .cyan)
+            VStack(spacing: 2) {
+                Circle().fill(Color.pink.opacity(Double(0.15 + 0.85 * f.beat))).frame(width: 14, height: 14)
+                Text(f.bpm > 0 ? "\(Int(f.bpm.rounded()))" : "beat").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct RouteMeter: View {
+    @ObservedObject var m: Meters
+    let id: String
+    var body: some View { MiniMeter(value: m.mod[id] ?? 0, color: .purple).frame(width: 60, height: 6) }
+}
+
 struct StatusDot: View {
+    @ObservedObject var m: Meters
+    let id: String
     let status: AudioHub.Status
     let enabled: Bool
-    let active: Bool
     var body: some View {
+        let active = m.audio[id]?.active ?? false
         let (c, t): (Color, String) = {
             if !enabled { return (.secondary, "Off") }
             switch status {
@@ -265,7 +281,7 @@ struct RouteRow: View {
             TextField("", value: bind(\.attack), format: .number.precision(.fractionLength(0...2))).frame(width: 50)
             TextField("", value: bind(\.release), format: .number.precision(.fractionLength(0...2))).frame(width: 50)
             Text("s").foregroundStyle(.secondary)
-            MiniMeter(value: e.modOutputs[route.id] ?? 0, color: .purple).frame(width: 60, height: 6)
+            RouteMeter(m: e.meters, id: route.id)
             Spacer()
             Button(role: .destructive) { remove() } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
         }

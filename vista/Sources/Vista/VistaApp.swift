@@ -24,6 +24,8 @@ extension Engine {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Set by the updater so restarting into the new version doesn't stop at the "Quit Vista?" question.
+    nonisolated(unsafe) static var skipQuitConfirmation = false
     private var activity: NSObjectProtocol?
     private var keyMonitor: Any?
 
@@ -55,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if Snapshot.folder != nil { return .terminateNow }
+        if Snapshot.folder != nil || Self.skipQuitConfirmation { return .terminateNow }
         let a = NSAlert()
         a.messageText = "Quit Vista?"
         a.informativeText = "The background stops for ProPresenter and anything else receiving it."
