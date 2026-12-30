@@ -116,3 +116,89 @@ int vista_ndi_connections(void *sender) {
 void vista_ndi_destroy_sender(void *sender) {
     if (lib && sender) p_send_destroy(sender);
 }
+
+// ---- Receiver side: used only by the render check to prove a local receiver (like ProPresenter) sees Vista. ----
+
+typedef struct { const char *p_ndi_name; const char *p_url_address; } NDIlib_source_t;
+typedef struct { bool show_local_sources; const char *p_groups; const char *p_extra_ips; } NDIlib_find_create_t;
+typedef struct {
+    NDIlib_source_t source_to_connect_to;
+    int color_format;          // NDIlib_recv_color_format_BGRX_BGRA = 0
+    int bandwidth;             // NDIlib_recv_bandwidth_highest = 100
+    bool allow_video_fields;
+    const char *p_ndi_recv_name;
+} NDIlib_recv_create_v3_t;
+
+typedef void *(*fn_find_create)(const NDIlib_find_create_t *);
+typedef bool (*fn_find_wait)(void *, uint32_t);
+typedef const NDIlib_source_t *(*fn_find_sources)(void *, uint32_t *);
+typedef void (*fn_find_destroy)(void *);
+typedef void *(*fn_recv_create)(const NDIlib_recv_create_v3_t *);
+typedef int (*fn_recv_capture)(void *, NDIlib_video_frame_v2_t *, void *, void *, uint32_t);
+typedef void (*fn_recv_free_video)(void *, const NDIlib_video_frame_v2_t *);
+typedef void (*fn_recv_destroy)(void *);
+
+int vista_ndi_loopback_test(void *sender, const char *source_name, const uint8_t *bgrx, int width, int height, int stride,
+                            int timeout_ms, int *out_w, int *out_h, int *out_mean, char *found, int found_len) {
+    if (!lib || !sender) return -1;
+    fn_find_create f_create = (fn_find_create)dlsym(lib, "NDIlib_find_create_v2");
+    fn_find_wait f_wait = (fn_find_wait)dlsym(lib, "NDIlib_find_wait_for_sources");
+    fn_find_sources f_sources = (fn_find_sources)dlsym(lib, "NDIlib_find_get_current_sources");
+    fn_find_destroy f_destroy = (fn_find_destroy)dlsym(lib, "NDIlib_find_destroy");
+    fn_recv_create r_create = (fn_recv_create)dlsym(lib, "NDIlib_recv_create_v3");
+    fn_recv_capture r_capture = (fn_recv_capture)dlsym(lib, "NDIlib_recv_capture_v2");
+    fn_recv_free_video r_free = (fn_recv_free_video)dlsym(lib, "NDIlib_recv_free_video_v2");
+    fn_recv_destroy r_destroy = (fn_recv_destroy)dlsym(lib, "NDIlib_recv_destroy");
+    if (!f_create || !f_wait || !f_sources || !f_destroy || !r_create || !r_capture || !r_free || !r_destroy) return -2;
+
+    NDIlib_find_create_t fc = { true, NULL, NULL };
+    void *finder = f_create(&fc);
+    if (!finder) return -3;
+    NDIlib_source_t chosen = { NULL, NULL };
+    char name_copy[256] = "", url_copy[256] = "";
+    int waited = 0;
+    while (waited < timeout_ms && !chosen.p_ndi_name) {
+        vista_ndi_send(sender, bgrx, width, height, stride, 30000, 1000);
+        f_wait(finder, 500); waited += 500;
+        uint32_t n = 0;
+        const NDIlib_source_t *list = f_sources(finder, &n);
+        for (uint32_t i = 0; i < n; i++) {
+            if (list[i].p_ndi_name && strstr(list[i].p_ndi_name, source_name)) {
+                snprintf(name_copy, sizeof name_copy, "%s", list[i].p_ndi_name);
+                if (list[i].p_url_address) snprintf(url_copy, sizeof url_copy, "%s", list[i].p_url_address);
+                chosen.p_ndi_name = name_copy;
+                chosen.p_url_address = url_copy[0] ? url_copy : NULL;
+                break;
+            }
+        }
+    }
+    if (found && found_len > 0) snprintf(found, (size_t)found_len, "%s", name_copy);
+    if (!chosen.p_ndi_name) { f_destroy(finder); return 0; }
+
+    NDIlib_recv_create_v3_t rc = { chosen, 0, 100, false, "Vista check" };
+    void *recv = r_create(&rc);
+    f_destroy(finder);
+    if (!recv) return -4;
+    int result = 1;   // found but no video yet
+    for (int t = 0; t < timeout_ms; t += 100) {
+        vista_ndi_send(sender, bgrx, width, height, stride, 30000, 1000);
+        NDIlib_video_frame_v2_t v; memset(&v, 0, sizeof v);
+        if (r_capture(recv, &v, NULL, NULL, 100) == 1) {   // NDIlib_frame_type_video
+            if (out_w) *out_w = v.xres;
+            if (out_h) *out_h = v.yres;
+            if (out_mean && v.p_data) {
+                long long sum = 0, count = 0;
+                for (int y = 0; y < v.yres; y += 37) for (int x = 0; x < v.xres; x += 41) {
+                    const uint8_t *px = v.p_data + (size_t)y * (size_t)v.line_stride_in_bytes + (size_t)x * 4;
+                    sum += px[0] + px[1] + px[2]; count += 3;
+                }
+                *out_mean = count ? (int)(sum / count) : 0;
+            }
+            r_free(recv, &v);
+            result = 2;
+            break;
+        }
+    }
+    r_destroy(recv);
+    return result;
+}

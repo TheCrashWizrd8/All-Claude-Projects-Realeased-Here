@@ -1,3 +1,4 @@
+import CNDI
 import Foundation
 import VistaCore
 import VistaRender
@@ -57,6 +58,41 @@ for i in 0..<n {
 }
 let ms = Date().timeIntervalSince(start) / Double(n) * 1000
 print(String(format: "Crossfade frame at 1080p: %.1f ms on %@ (an M4 is several times faster than CI)", ms, renderer.device.name))
+
+// NDI end to end (CI passes --ndi <libndi.dylib>): send real frames and receive them with a local NDI receiver,
+// the same loopback path ProPresenter uses on the iMac.
+if let i = CommandLine.arguments.firstIndex(of: "--ndi"), i + 1 < CommandLine.arguments.count {
+    let path = CommandLine.arguments[i + 1]
+    print("NDI loopback (\(path))")
+    var err = [CChar](repeating: 0, count: 512)
+    let loaded: Int32 = path.withCString { cp in
+        var arr: [UnsafePointer<CChar>?] = [cp]
+        return arr.withUnsafeMutableBufferPointer { vista_ndi_load($0.baseAddress!, 1, &err, Int32(err.count)) }
+    }
+    if loaded != 1 {
+        fail("NDI didn't load: \(String(cString: err))")
+    } else {
+        print("  NDI version: \(String(cString: vista_ndi_version())); frame struct \(vista_ndi_frame_struct_size()) bytes")
+        if let sender = vista_ndi_create_sender("Vista Check"), let f = renderer.renderNow(plan(a)) {
+            var w: Int32 = 0, h: Int32 = 0, mean: Int32 = 0
+            var found = [CChar](repeating: 0, count: 256)
+            let r = vista_ndi_loopback_test(sender, "Vista Check", f.bytes.assumingMemoryBound(to: UInt8.self), Int32(f.width), Int32(f.height),
+                                            Int32(f.bytesPerRow), 20_000, &w, &h, &mean, &found, Int32(found.count))
+            let expected = Int(FrameImage.stats(f).mean * 255)
+            print("  result \(r): found “\(String(cString: found))”, received \(w)x\(h), mean \(mean) (sent ≈ \(expected))")
+            switch r {
+            case 2:
+                if w != 1920 || h != 1080 { fail("NDI frame arrived at \(w)x\(h), expected 1920x1080") }
+                if abs(Int(mean) - expected) > 25 { fail("NDI picture doesn't match what was sent (mean \(mean) vs \(expected))") }
+            case 1: fail("NDI source found but no video arrived")
+            case 0: fail("A local NDI receiver couldn't find the Vista source (mDNS on this machine?)")
+            default: fail("NDI receiver test error \(r)")
+            }
+            f.release()
+            vista_ndi_destroy_sender(sender)
+        } else { fail("Couldn't create an NDI sender") }
+    }
+}
 
 print(failures == 0 ? "Render checks passed." : "\(failures) render checks FAILED.")
 exit(failures == 0 ? 0 : 1)

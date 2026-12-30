@@ -22,6 +22,10 @@ int vista_ndi_connections(void *sender);
 void vista_ndi_destroy_sender(void *sender);
 /// Size of the frame struct this bridge was compiled with (72 on 64-bit), for checks.
 int vista_ndi_frame_struct_size(void);
+/// Check only: finds `source_name` with an NDI finder on this machine, connects a receiver and captures one frame.
+/// Keeps sending `bgrx` meanwhile. Returns 2 = video received, 1 = source found but no video, 0 = not found, <0 = error.
+int vista_ndi_loopback_test(void *sender, const char *source_name, const uint8_t *bgrx, int width, int height, int stride,
+                            int timeout_ms, int *out_w, int *out_h, int *out_mean, char *found, int found_len);
 
 #ifdef __cplusplus
 }

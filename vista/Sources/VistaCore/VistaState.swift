@@ -7,6 +7,9 @@ public struct RenderLayer: Equatable, Sendable {
     public var opacity: Float
     public var time: Float
     public var seed: Float
+    public init(engine: EngineID, params: SceneParams, opacity: Float, time: Float, seed: Float) {
+        self.engine = engine; self.params = params; self.opacity = opacity; self.time = time; self.seed = seed
+    }
 }
 
 /// Everything the renderer needs for one frame.
@@ -14,6 +17,9 @@ public struct FramePlan: Equatable, Sendable {
     public var layers: [RenderLayer]
     public var master: Float           // 0 = black (blackout), 1 = normal
     public var audio: [String: AudioFeatures]
+    public init(layers: [RenderLayer], master: Float, audio: [String: AudioFeatures]) {
+        self.layers = layers; self.master = master; self.audio = audio
+    }
 }
 
 /// The heart of Vista: the show, what's on screen, and what the operator just did. No Apple frameworks, so it's

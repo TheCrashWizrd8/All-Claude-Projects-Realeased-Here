@@ -16,7 +16,7 @@ targets += [
     .target(name: "VistaRender", dependencies: ["VistaCore"]),
     .executableTarget(name: "Vista", dependencies: ["VistaCore", "VistaRender", "CNDI"]),
     // Renders every preset to PNG with Metal: `swift run VistaRenderCheck out/`
-    .executableTarget(name: "VistaRenderCheck", dependencies: ["VistaCore", "VistaRender"]),
+    .executableTarget(name: "VistaRenderCheck", dependencies: ["VistaCore", "VistaRender", "CNDI"]),
 ]
 products.append(.executable(name: "Vista", targets: ["Vista"]))
 #endif
